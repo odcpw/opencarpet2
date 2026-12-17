@@ -842,6 +842,12 @@ function menuKeys() {
   return { spells: heldMenuKeys.has('ControlLeft') || heldMenuKeys.has('ControlRight'),
     information: alt, mark: shift, next: shift, previous: alt };
 }
+// The cursor owns motion from the opening input through the last visible
+// spell frame. Only the simulation can admit a selection or assignment.
+function spellPointerActive(): boolean {
+  return spellControlHeld || touchSpellMenuOpen || nativeMenus.spells_open;
+}
+
 function clearMenuKeys(): void {
   heldMenuKeys.clear(); spellControlHeld = false; informationHeld = false; spellCloseOnRelease = false;
   touchSpellMenuOpen = false;
@@ -2077,12 +2083,13 @@ async function sendInput(): Promise<void> {
     : pendingMouseCasts.has(button) || mouseButtons.has(button);
   const wheel = smartPing.wheelOpen;
   const abandonShown = isAbandonVisible();
-  const mouse = abandonShown ? { x: 0, y: 0 } : flightMouse.peek();
-  const command = originalInput(abandonShown || wheel || nativeMenus.spells_open || nativeMenus.map_open ? new Set<string>() : keys,
+  const spells = spellPointerActive();
+  const mouse = abandonShown || spells ? { x: 0, y: 0 } : flightMouse.peek();
+  const command = originalInput(abandonShown || wheel || spells || nativeMenus.map_open ? new Set<string>() : keys,
     mouse.x, mouse.y,
     { selected: !wheel && !abandonShown && !cycleModifier && cast, left: !wheel && !abandonShown && !cycleModifier && !mapMouseChord.isConsumed(0) && castingButton(0), right: !wheel && !abandonShown && !cycleModifier && !mapMouseChord.isConsumed(2) && castingButton(2) },
     modernRequested ? undefined : configuredKeys);
-  const steering = !wheel && !quakeConsole.isOpen() && !abandonShown && !nativeMenus.map_open && !nativeMenus.spells_open && !gamepad.held('x');
+  const steering = !wheel && !quakeConsole.isOpen() && !abandonShown && !nativeMenus.map_open && !spells && !gamepad.held('x');
   if (steering) {
     const [strafe, throttle] = gamepad.left;
     const [roll, pitch] = gamepad.right;
@@ -2098,7 +2105,7 @@ async function sendInput(): Promise<void> {
   const recovery = queuedRecovery && !abandonShown && !nativeMenus.spells_open && !nativeMenus.map_open;
   const fullStop = queuedFullStops > 0 && !abandonShown && !nativeMenus.spells_open;
   const allowCast = steering && !cycleModifier;
-  if (landscape && !allowCast) command.cast_left = command.cast_right = command.cast_selected = false;
+  if (spells || (landscape && !allowCast)) command.cast_left = command.cast_right = command.cast_selected = false;
   if (landscape && !steering) command.roll_axis = command.pitch_axis = 0;
   const input = { ...command, ...(landscape && allowCast && click.leftHeld && !mapMouseChord.isConsumed(0) ? { cast_left_held: true } : {}),
     ...(landscape && allowCast && click.rightHeld && !mapMouseChord.isConsumed(2) ? { cast_right_held: true } : {}),
@@ -2479,8 +2486,9 @@ canvas.addEventListener('pointerdown', event => {
   if (event.button === 1) return;
   if (!playing || isAbandonVisible() || (busy && !informationPending) || consumedCycleButtons.has(event.button)) return;
   gameplayAudio.activate();
-  if (nativeMenus.spells_open && spellMenu) {
+  if (spellPointerActive()) {
     event.preventDefault();
+    if (!nativeMenus.spells_open || !spellMenu) return;
     if (spellPointerPress || (event.button !== 0 && event.button !== 2)) return;
     const touch = event.pointerType === 'touch';
     const button = event.ctrlKey && event.button === 2 && (event.buttons & 1) ? 0 : event.button;
@@ -2548,7 +2556,7 @@ canvas.addEventListener('mousedown', event => {
     smartPing.press('mouse', performance.now());
     return;
   }
-  if (!playing || isAbandonVisible() || busy || nativeMenus.spells_open || (event.button !== 0 && event.button !== 2)) return;
+  if (!playing || isAbandonVisible() || busy || spellPointerActive() || (event.button !== 0 && event.button !== 2)) return;
   const locked = automationInput || document.pointerLockElement === canvas;
   if (!nativeMenus.map_open && !locked) {
     if (landscapeInput() && !quakeConsole.isOpen()) void canvas.requestPointerLock().catch(() => undefined);
@@ -2569,7 +2577,8 @@ canvas.addEventListener('mousedown', event => {
 });
 canvas.addEventListener('pointermove', event => {
   const prior = touches.get(event.pointerId);
-  if (!prior || !playing || nativeMenus.spells_open) return;
+  if (!prior || !playing) return;
+  if (spellPointerActive()) { touches.delete(event.pointerId); return; }
   const wasIdle = !flightMouse.hasActiveOrPending();
   if (flightMouse.add((event.clientX - prior.x) * 0.85, (event.clientY - prior.y) * 0.85)) requestInputFlush(wasIdle);
   prior.x = event.clientX; prior.y = event.clientY;
@@ -2617,8 +2626,9 @@ window.addEventListener('mouseup', event => {
   mapMouseChord.release(event.button);
 });
 window.addEventListener('pointermove', event => {
-  if (!playing || !nativeMenus.spells_open || !spellMenu) return;
+  if (!playing || !spellPointerActive()) return;
   if (document.pointerLockElement === canvas && event.pointerType === 'mouse') moveLockedSpellCursor(event);
+  if (!nativeMenus.spells_open || !spellMenu) return;
   const hit = hud.hitTest(...spellMenuPoint(event, event.pointerType === 'touch'), spellMenu);
   if (hit) { spellMenu.hovered_slot = hoveredSlot = hit.hoveredSlot; spellMenu.hovered_tier = hoveredTier = hit.hoveredTier; }
 });
@@ -2630,17 +2640,10 @@ window.addEventListener('mousemove', event => {
     smartPing.aim(pingMouseX / 80, pingMouseY / 80);
     return;
   }
-  // Mouse state is still available when the window never receives a keyup
-  // or mouseup, for example after exiting pointer lock or dragging out.
-  const spellBinding = configuredKeys[5] ?? 'ControlLeft';
-  if (spellControlHeld && !event.ctrlKey &&
-      (modernRequested || spellBinding === 'ControlLeft' || spellBinding === 'ControlRight')) {
-    heldMenuKeys.delete('ControlLeft'); heldMenuKeys.delete('ControlRight');
-    releaseSpellKey();
-  }
+  // A locked mouse event can omit modifier flags. Keyup and focus/lock
+  // loss handle release independently of the pointer's button state.
   if (spellPointerPress && (event.buttons & 3) === 0) cancelSpellDrag();
-  if (nativeMenus.spells_open) return;
-  if (playing && !spellControlHeld && !touchSpellMenuOpen && document.pointerLockElement === canvas) {
+  if (playing && !spellPointerActive() && document.pointerLockElement === canvas) {
     const wasIdle = !flightMouse.hasActiveOrPending();
     const dx = mouseAxisDelta(event.movementX, mouseSensitivity, false, 0.9);
     const dy = mouseAxisDelta(event.movementY, mouseSensitivity, invertMouse, 0.72);
@@ -2648,7 +2651,9 @@ window.addEventListener('mousemove', event => {
   }
 });
 canvas.addEventListener('wheel', event => {
-  if (!playing || busy || document.pointerLockElement !== canvas || nativeMenus.map_open || nativeMenus.spells_open ||
+  if (!playing || document.pointerLockElement !== canvas) return;
+  if (spellPointerActive()) { event.preventDefault(); return; }
+  if (busy || nativeMenus.map_open ||
       smartPing.wheelOpen || quakeConsole.isOpen() || isAbandonVisible() || event.ctrlKey) return;
   event.preventDefault();
   const scale = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? canvas.clientHeight : 1;
@@ -2778,8 +2783,8 @@ window.addEventListener('keydown', event => {
     if (modernRequested) { queuedCasts = Math.min(4, queuedCasts + 1); immediateInput = true; }
     else if (!nativeMenus.spells_open && !nativeMenus.map_open) { queuedRecovery = true; immediateInput = true; }
   }
-  if (immediateInput) requestInputFlush(true);
   if (modifiers.spells && !spellControlHeld) { spellControlHeld = true; spellCloseOnRelease = false; void control('menu', { menu_action: 'open_spell_menu' }); }
+  else if (immediateInput) requestInputFlush(true);
   informationHeld = modifiers.information; syncPlayerInformation();
   if (modernRequested && !isCoop && !activeCoop && event.code === 'F5') void control('save');
   if (!isCoop && !activeCoop && !localRuntime && event.code === 'F9') void control('load');
