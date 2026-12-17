@@ -1193,6 +1193,11 @@ fn collect_files(root: &Path, directory: &Path, output: &mut BTreeSet<String>) -
                     )
                 })?
                 .to_owned();
+            // Manifests use '/' on every host. Only Windows treats '\'
+            // as a separator. On Unix it can be part of a filename and
+            // must never disguise an undeclared file as a nested member.
+            #[cfg(windows)]
+            let relative = relative.replace('\\', "/");
             output.insert(relative);
         } else {
             return Err(DefinitionError::new(
@@ -1267,6 +1272,23 @@ fn visit<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn package_inventory_uses_manifest_separators_for_nested_files() {
+        let root = std::env::temp_dir().join(format!("carpet-inventory-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        fs::create_dir(root.join("assets")).unwrap();
+        fs::write(root.join("assets").join("example.bin"), b"sample").unwrap();
+        #[cfg(unix)]
+        fs::write(root.join(r"assets\example.bin"), b"extra").unwrap();
+        let mut files = BTreeSet::new();
+        let result = collect_files(&root, &root, &mut files);
+        fs::remove_dir_all(root).unwrap();
+        result.unwrap();
+        assert!(files.contains("assets/example.bin"));
+        #[cfg(unix)]
+        assert!(files.contains(r"assets\example.bin"));
+    }
 
     #[test]
     fn engine_registry_rejects_unknown_and_wrong_exact_versions() {

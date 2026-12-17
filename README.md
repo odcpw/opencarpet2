@@ -2,7 +2,7 @@
 
 A tribute to Bullfrog’s *Magic Carpet II*, powered by [CarpetEngine](https://github.com/odcpw/carpetengine).
 
-[Play now](https://opencarpet2.fly/play/) · [Multiplayer demo](https://opencarpet2.fly/#multiplayer) · [Desktop downloads](https://github.com/odcpw/opencarpet2/releases/tag/v0.1.1) · [Watch the trailer](https://opencarpet2.fly/) · [Explore Living World](https://opencarpet2.fly/#biomes)
+[Play now](https://opencarpet2.fly/play/) · [Multiplayer demo](https://opencarpet2.fly/#multiplayer) · [Desktop downloads](https://github.com/odcpw/opencarpet2/releases/tag/v0.1.2) · [Watch the trailer](https://opencarpet2.fly/) · [Explore Living World](https://opencarpet2.fly/#biomes)
 
 ## Choose how to play
 

@@ -1269,6 +1269,33 @@ async function advanceCampaign(menuAction?: 'play_intro' | 'return_title' | 'unl
 }
 
 let stream: OriginalStream<BridgeState> | undefined;
+let nextStreamAttempt = 0;
+let streamOpening = false;
+
+async function openFlightStream(): Promise<void> {
+  if (streamOpening || stream?.active || leavingPage) return;
+  streamOpening = true;
+  try {
+    const url = new URL(API + '/stream' + slotSuffix('?'), location.href);
+    url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const opened = await OriginalStream.open<BridgeState>(url).catch(() => undefined);
+    if (!opened) return;
+    if (leavingPage || !connected) { opened.close(); return; }
+    stream = opened;
+    lastStreamTurn = 0;
+    lastSentInput = '';
+    opened.ondisconnect = () => {
+      if (stream !== opened) return;
+      if (landscapeInput()) clearInput();
+      else lastSentInput = '';
+      if (playing && !leavingPage) requestInputFlush(true);
+    };
+  } finally {
+    nextStreamAttempt = performance.now() + 5000;
+    streamOpening = false;
+  }
+}
+
 let lastStreamTurn = 0;
 let sentMouseX = 0, sentMouseY = 0;
 let requestTail: Promise<unknown> = Promise.resolve();
@@ -1635,6 +1662,11 @@ async function pollFrame(forceNative = false): Promise<void> {
     const waitParam = !localRuntime && playing && lastFrame ? '&wait=1' : '';
     const endpoint = bundled ? '/world-packet' + (lastFrame ? `?after=${lastFrame.sequence}&generation=${lastFrame.runtimeGeneration}${waitParam}${slotSuffix('&')}` : slotSuffix('?'))
       : (geometry ? '/world-frame' : '/frame') + slotSuffix('?');
+    // A slow guest can lose the delta stream and then spend longer than
+    // the server's snapshot history fetching terrain over HTTP. Reopen the
+    // same seat in the background so a fresh frame and terrain arrive together.
+    if (bundled && hasCoopSlot && playing && stream && !stream.active && performance.now() >= nextStreamAttempt)
+      void openFlightStream();
     const pushed = bundled && stream?.active ? await stream.next(forceNative ? undefined : lastFrame?.sequence, lastFrame?.runtimeGeneration) : undefined;
     const response = pushed ? undefined : await gameRequest(API + endpoint, { cache: 'no-store', signal: AbortSignal.timeout(10000) });
     if (version !== controlVersion) return;
@@ -1868,7 +1900,7 @@ async function pollFrame(forceNative = false): Promise<void> {
       if (epoch !== terrainIdentity) {
         let terrain = pushed?.terrain;
         if (!terrain) {
-          const response = await gameRequest(API + '/terrain' + query, { signal: AbortSignal.timeout(10000) });
+          const response = await gameRequest(API + '/terrain' + query + slotSuffix('&'), { signal: AbortSignal.timeout(10000) });
           if (response.status === 410) return;
           if (!response.ok) { await responseJson(response); return; }
           terrain = new Uint8Array(await response.arrayBuffer());
@@ -2855,14 +2887,7 @@ async function prepareFlightDisplay(
     display.setResolutionScale(scaleMode === 'auto' ? 'auto' : Number(scaleMode));
     if (display instanceof OriginalWorldRenderer || display instanceof TributeWorldRenderer) {
       if (!localRuntime && typeof DecompressionStream !== 'undefined') {
-        const url = new URL(API + '/stream' + slotSuffix('?'), location.href);
-        url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-        stream = await OriginalStream.open<BridgeState>(url).catch(() => undefined);
-        if (stream) stream.ondisconnect = () => {
-          if (landscapeInput()) clearInput();
-          else lastSentInput = '';
-          if (playing && !leavingPage) requestInputFlush(true);
-        };
+        await openFlightStream();
         window.addEventListener('pagehide', () => stream?.close(), { once: true });
       }
       display.onTmapDraw = draw => {
