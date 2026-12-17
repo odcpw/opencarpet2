@@ -2412,11 +2412,13 @@ element('abandon-cancel').addEventListener('click', () => {
 });
 element('abandon-confirm').addEventListener('click', () => void confirmAbandonMission());
 element('abandon').addEventListener('click', () => openLocalAbandonDialog());
+function requestFlightPointerLock(): void {
+  // Firefox can report success solely through pointerlockchange and return void.
+  void canvas.requestPointerLock?.()?.catch(() => undefined);
+}
 pauseButton.addEventListener('click', () => {
   gameplayAudio.activate();
-  if (!new URLSearchParams(location.search).has('automation') && document.pointerLockElement !== canvas) {
-    void canvas.requestPointerLock().catch(() => undefined);
-  }
+  if (!automationInput && document.pointerLockElement !== canvas) requestFlightPointerLock();
   void control('resume');
 });
 speechButton.addEventListener('click', () => void control('toggle_speech'));
@@ -2539,8 +2541,8 @@ canvas.addEventListener('pointerdown', event => {
     if (event.pointerType !== 'mouse' && landscapeCasts.press(event.button, true, false)) requestInputFlush(true);
     return;
   }
-  if (event.pointerType === 'mouse' && !new URLSearchParams(location.search).has('automation') && document.pointerLockElement !== canvas) {
-    void canvas.requestPointerLock().catch(() => undefined);
+  if (event.pointerType === 'mouse' && !automationInput && document.pointerLockElement !== canvas) {
+    requestFlightPointerLock();
     return;
   }
   // Preserve a tap through release while the preceding input packet is in flight.
@@ -2559,7 +2561,7 @@ canvas.addEventListener('mousedown', event => {
   if (!playing || isAbandonVisible() || busy || spellPointerActive() || (event.button !== 0 && event.button !== 2)) return;
   const locked = automationInput || document.pointerLockElement === canvas;
   if (!nativeMenus.map_open && !locked) {
-    if (landscapeInput() && !quakeConsole.isOpen()) void canvas.requestPointerLock().catch(() => undefined);
+    if (landscapeInput() && !quakeConsole.isOpen()) requestFlightPointerLock();
     return;
   }
   const modifiers = menuKeys();
