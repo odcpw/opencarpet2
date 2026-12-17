@@ -1,0 +1,178 @@
+{
+  "schema": "carpet-flight-semantic-required-surfaces/v1",
+  "bounded_scope": "Nine game definition properties. Review implementation changes and consumer anchors before updating hashes.",
+  "surfaces": [
+    {
+      "semantic_id": "ai.enemy.default.policy",
+      "access": "writable",
+      "disposition": "The selected policy sets perception flags consumed by the scheduled creature turn.",
+      "implementation_file": "src/native_world/creatures/goat.rs",
+      "implementation_sha256": "f2f43e97cfd25df52be099fddef7a3f0a7b24009d1c35ca664c09a63e07bdda2",
+      "descriptor_provenance_sha256": "8d57a0ecf38907f10c619f4e0948a3e81c5ab5ec0a06f3ff8ddce9f572605e01",
+      "required_anchors": [
+        "pub fn step_with_players<W: FlightWorld>",
+        "let mut events = self.begin_source_turn(players);",
+        "events.extend(self.step_source_slot(source_slot, world, players));",
+        "self.finish_source_turn();",
+        "pub(crate) fn begin_source_turn",
+        "pub(crate) fn step_source_slot<W: FlightWorld>",
+        "pub(crate) fn finish_source_turn",
+        "let vigilant_always_perceives = self.config.behavior_flags & 0x10 != 0;",
+        "GoatStepEvent::EngagementBoundaryReached"
+      ],
+      "additional_consumer_file": "src/game_definition/runtime.rs",
+      "additional_consumer_anchors": [
+        "CompiledGoatPolicy::Vigilant",
+        "package_config.behavior_flags |= 0x10;"
+      ]
+    },
+    {
+      "semantic_id": "audio.spell.fireball.launch_sound",
+      "access": "writable",
+      "disposition": "The campaign resolves the chosen audio reference against its installed sound bank.",
+      "implementation_file": "src/campaign/backend/mod.rs",
+      "implementation_sha256": "63e00aa3bc7a850bcd50babadbc98414170f63c5a89b4d1f6828ff22b915ebe7",
+      "descriptor_provenance_sha256": "8bacc231f15be4c688d7abada4bb2531ae4b8a87160633fdb1bbba4c6bad9153",
+      "required_anchors": [
+        "fn selected_fireball_launch_sound(",
+        "SemanticId::parse(sim_definition::FIREBALL_LAUNCH_SOUND_ASSET_SLOT_ID)",
+        ".get(&asset.content_address)"
+      ],
+      "additional_consumer_file": "src/campaign/backend/session.rs",
+      "additional_consumer_anchors": [
+        "selected_fireball_launch_sound(",
+        "campaign.apply_fireball_launch_sound(source_sound_id);"
+      ]
+    },
+    {
+      "semantic_id": "flight.player.forward_acceleration",
+      "access": "writable",
+      "disposition": "The positive acceleration step feeds the movement decoder.",
+      "implementation_file": "src/game_definition/runtime.rs",
+      "implementation_sha256": "a0f5c22586c110d1b8e27db1bc9364a201e8be45a98c5c1beb6d2b6af37c9db0",
+      "descriptor_provenance_sha256": "171fed6decdb5bf26b89d8067ed6ace8912e6e3baee7353e98f9cb1ec9955be3",
+      "required_anchors": [
+        "let forward_acceleration = i16::try_from(*value)",
+        "if forward_acceleration <= 0",
+        "tuning: FlightTuning {"
+      ],
+      "additional_consumer_file": "src/lib.rs",
+      "additional_consumer_anchors": [
+        "pub fn decode_movement_with_tuning",
+        ".forward_acceleration",
+        "tuning.forward_acceleration,"
+      ]
+    },
+    {
+      "semantic_id": "flight.player.max_forward_speed",
+      "access": "writable",
+      "disposition": "The configured forward limit bounds the target speed independently of the reverse limit.",
+      "implementation_file": "src/game_definition/runtime.rs",
+      "implementation_sha256": "a0f5c22586c110d1b8e27db1bc9364a201e8be45a98c5c1beb6d2b6af37c9db0",
+      "descriptor_provenance_sha256": "171fed6decdb5bf26b89d8067ed6ace8912e6e3baee7353e98f9cb1ec9955be3",
+      "required_anchors": [
+        "let max_forward_speed = i16::try_from(*value)",
+        "max_forward_speed % crate::SPEED_STEP",
+        "max_forward_speed > 32_752"
+      ],
+      "additional_consumer_file": "src/lib.rs",
+      "additional_consumer_anchors": [
+        "state.target_speed < tuning.max_forward_speed",
+        ".clamp(SOURCE_REVERSE_LIMIT, tuning.max_forward_speed)"
+      ]
+    },
+    {
+      "semantic_id": "presentation.spell.fireball.projectile_asset",
+      "access": "writable",
+      "disposition": "Campaign startup resolves published and legacy projectile references.",
+      "implementation_file": "src/campaign/backend/mod.rs",
+      "implementation_sha256": "63e00aa3bc7a850bcd50babadbc98414170f63c5a89b4d1f6828ff22b915ebe7",
+      "descriptor_provenance_sha256": "9efbccbc4aa610289331328dc899eba0f9f9c2c2d18c5e56c3cf8396e64c0024",
+      "required_anchors": [
+        "fn fireball_projectile_asset_reference(",
+        ".mc2_fireball_projectile_override()",
+        "PresentationAssetSlot::FireballProjectile",
+        "definition.presentation_asset(&id)"
+      ],
+      "additional_consumer_file": "src/campaign/backend/session.rs",
+      "additional_consumer_anchors": [
+        "fireball_projectile_asset_reference(definition)?",
+        "self.fireball_projectile_asset = fireball_projectile_asset;"
+      ]
+    },
+    {
+      "semantic_id": "spell.fireball.mana_cost",
+      "access": "writable",
+      "disposition": "The binding changes the local Fireball holder before the ordinary mana check.",
+      "implementation_file": "src/spell_activation.rs",
+      "implementation_sha256": "6f5db3a4e076aca92efcfb54a94a2fc11349b543bc87cf4f1faedeac57d66d9e",
+      "descriptor_provenance_sha256": "c2b6726b9d3325bc5287b7c262bb7559e0862286ed0a884c65c804417d1ae3ca",
+      "required_anchors": [
+        "pub fn activate_spell(",
+        "if caster.mana < holder.mana_cost {",
+        "SourceAudioCallTag::NotEnoughManaFallback"
+      ],
+      "additional_consumer_file": "src/campaign/backend/session.rs",
+      "additional_consumer_anchors": [
+        ".apply_local_player_fireball_mana_cost(binding.mana_cost())"
+      ]
+    },
+    {
+      "semantic_id": "spell.speed.tier0.multiplier",
+      "access": "writable",
+      "disposition": "The speed holder selects its movement multiplier by tier.",
+      "implementation_file": "src/game_definition/runtime.rs",
+      "implementation_sha256": "a0f5c22586c110d1b8e27db1bc9364a201e8be45a98c5c1beb6d2b6af37c9db0",
+      "descriptor_provenance_sha256": "3b01de678aff9f8662ef22a4790d5a47cb152de25592c3eeb42183e4783c503f",
+      "required_anchors": [
+        "spell.speed.tier0.multiplier",
+        "for (index, name) in SPEED_MULTIPLIER_IDS.into_iter().enumerate()",
+        "multipliers[index] = i32::try_from(*value)"
+      ],
+      "additional_consumer_file": "src/campaign/simulation/speed.rs",
+      "additional_consumer_anchors": [
+        "self.session.definition.speed_multipliers[usize::from(tier)]",
+        "crate::spell_activation::step_speed_spell(",
+        "multiplier: multiplier as i16"
+      ]
+    },
+    {
+      "semantic_id": "spell.speed.tier1.multiplier",
+      "access": "writable",
+      "disposition": "The speed holder selects its movement multiplier by tier.",
+      "implementation_file": "src/game_definition/runtime.rs",
+      "implementation_sha256": "a0f5c22586c110d1b8e27db1bc9364a201e8be45a98c5c1beb6d2b6af37c9db0",
+      "descriptor_provenance_sha256": "3b01de678aff9f8662ef22a4790d5a47cb152de25592c3eeb42183e4783c503f",
+      "required_anchors": [
+        "spell.speed.tier1.multiplier",
+        "for (index, name) in SPEED_MULTIPLIER_IDS.into_iter().enumerate()",
+        "multipliers[index] = i32::try_from(*value)"
+      ],
+      "additional_consumer_file": "src/campaign/simulation/speed.rs",
+      "additional_consumer_anchors": [
+        "self.session.definition.speed_multipliers[usize::from(tier)]",
+        "crate::spell_activation::step_speed_spell(",
+        "multiplier: multiplier as i16"
+      ]
+    },
+    {
+      "semantic_id": "spell.speed.tier2.multiplier",
+      "access": "writable",
+      "disposition": "The speed holder selects its movement multiplier by tier.",
+      "implementation_file": "src/game_definition/runtime.rs",
+      "implementation_sha256": "a0f5c22586c110d1b8e27db1bc9364a201e8be45a98c5c1beb6d2b6af37c9db0",
+      "descriptor_provenance_sha256": "3b01de678aff9f8662ef22a4790d5a47cb152de25592c3eeb42183e4783c503f",
+      "required_anchors": [
+        "spell.speed.tier2.multiplier",
+        "for (index, name) in SPEED_MULTIPLIER_IDS.into_iter().enumerate()",
+        "multipliers[index] = i32::try_from(*value)"
+      ],
+      "additional_consumer_file": "src/campaign/simulation/speed.rs",
+      "additional_consumer_anchors": [
+        "self.session.definition.speed_multipliers[usize::from(tier)]",
+        "crate::spell_activation::step_speed_spell(",
+        "multiplier: multiplier as i16"
+      ]
+    }
+  ]
+}

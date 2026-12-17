@@ -1,0 +1,14 @@
+{
+  "schema": "flying-carpet-smoke-input/v1",
+  "steps": [
+    {
+      "command": {"longitudinal": "accelerate"},
+      "repeat": 22,
+      "expect": [
+        {"pointer": "/value/tick", "equals": 22},
+        {"pointer": "/value/completed", "equals": true}
+      ],
+      "accept_completion": true
+    }
+  ]
+}

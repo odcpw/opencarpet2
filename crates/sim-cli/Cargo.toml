@@ -1,0 +1,19 @@
+[package]
+name = "sim-cli"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+atlas-registry = { path = "../atlas-registry" }
+serde = "=1.0.229"
+serde_json = "=1.0.149"
+sim-ai-policy = { path = "../sim-ai-policy" }
+sim-core = { path = "../sim-core" }
+sim-net = { path = "../sim-net" }
+tempfile = "=3.27.0"
+
+[lints]
+workspace = true

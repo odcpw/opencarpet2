@@ -1,0 +1,33 @@
+import { strict as assert } from 'node:assert';
+import { test } from 'node:test';
+import { decodeMessage, encodeMessage } from '../src/net-client.ts';
+
+test('binary frames match protocol bytes and round-trip', () => {
+  const command = Uint8Array.from([0,1,2,3,4,5,6,7,8,9]);
+  const frame = { tag: 6 as const, tick: 0x102n, slot: 2, command };
+  assert.deepEqual([...encodeMessage(frame)], [77,67,78,1,0,0,0,20,6,0,0,0,0,0,0,1,2,2,0,1,2,3,4,5,6,7,8,9]);
+  assert.deepEqual(decodeMessage(encodeMessage(frame)), frame);
+  const turn = { tag: 7 as const, tick: 1n, commands: [command,null,null,null,null,null,null,command], digest: new Uint8Array(32).fill(0xaa) };
+  const wire = encodeMessage(turn);
+  assert.equal(wire.length, 70); assert.deepEqual([...wire.slice(0,18)], [77,67,78,1,0,0,0,62,7,0,0,0,0,0,0,0,1,129]);
+  assert.deepEqual(decodeMessage(wire), turn);
+  const full = { tag: 7 as const, tick: 1n, commands: Array(8).fill(command) };
+  const fullWire = encodeMessage(full);
+  assert.equal(fullWire.length, 98);
+  assert.deepEqual([...fullWire.slice(0, 18)], [77,67,78,1,0,0,0,90,7,0,0,0,0,0,0,0,1,255]);
+  assert.deepEqual(decodeMessage(fullWire), full);
+  const hello = {tag: 1 as const, value: {name: 'wizard'}};
+  assert.deepEqual([...encodeMessage(hello)], [...new Uint8Array([77,67,78,1,0,0,0,18,1]), ...new TextEncoder().encode('{"name":"wizard"}')]);
+  assert.deepEqual(decodeMessage(encodeMessage(hello)), hello);
+  const ready = {tag: 3 as const, value: {definition_hash: Array(32).fill(1), package_graph_hash: Array(32).fill(2)}};
+  const readyJson = '{"definition_hash":[' + Array(32).fill('1').join(',') + '],"package_graph_hash":[' + Array(32).fill('2').join(',') + ']}';
+  const readyBody = new TextEncoder().encode(readyJson);
+  assert.deepEqual([...encodeMessage(ready)], [77,67,78,1,0,0,0,readyBody.length + 1,3,...readyBody]);
+  assert.deepEqual(decodeMessage(encodeMessage(ready)), ready);
+  const chat = {tag: 9 as const, value: {sender_slot: 2, scope: {Direct: 7}, text: 'hello'}};
+  const chatBody = new TextEncoder().encode('{"sender_slot":2,"scope":{"Direct":7},"text":"hello"}');
+  assert.deepEqual([...encodeMessage(chat)], [77,67,78,1,0,0,0,chatBody.length + 1,9,...chatBody]);
+  assert.deepEqual(decodeMessage(encodeMessage(chat)), chat);
+  for (const msg of [{tag: 8 as const, tick: 9n, digest: new Uint8Array(32)}, {tag: 10 as const, slot: 7}, {tag: 12 as const}]) assert.deepEqual(decodeMessage(encodeMessage(msg)), msg);
+  assert.throws(() => decodeMessage(Uint8Array.of(1,2)));
+});

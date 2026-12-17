@@ -1,0 +1,503 @@
+//! Local console presentation shared by both SDL game players.
+use crate::gfx::{FrameBuf, pack_rgba};
+use crate::sdl::{self, Event};
+use sim_ai_policy::{AiModManifest, SquadOrder};
+use sim_core::game_session::console::{self, ConsoleCommand};
+use std::collections::VecDeque;
+
+pub struct QuakeConsole {
+    pub open: bool,
+    prompt: String,
+    log: VecDeque<(String, bool)>,
+    history: VecDeque<String>,
+    history_index: usize,
+    scroll: usize,
+    panel: FrameBuf,
+    pub timescale: f64,
+    line: String,
+    ai: Option<(crate::cli::AiChoice, Option<AiModManifest>)>,
+    ping_session: Option<(u64, u64)>,
+    ping_target: Option<(i32, i32)>,
+    ping: Option<(SquadOrder, i32, i32)>,
+    active_visual: String,
+    active_pack_label: String,
+}
+
+const VISUALS: [&str; 4] = ["classic", "hd2x", "1080p", "vga"];
+const AI_COMMANDS: &[&str] = &[
+    "bug",
+    "feedback",
+    "status",
+    "ai_status",
+    "ping escort",
+    "ping gather",
+    "ping attack",
+    "ping defend",
+];
+
+impl QuakeConsole {
+    pub fn new() -> Self {
+        let mut console = Self {
+            open: false,
+            prompt: String::new(),
+            log: VecDeque::new(),
+            history: VecDeque::new(),
+            history_index: 0,
+            scroll: 0,
+            panel: FrameBuf::new(640, 320),
+            timescale: 1.0,
+            line: String::new(),
+            ai: None,
+            ping_session: None,
+            ping_target: None,
+            ping: None,
+            active_visual: "classic".into(),
+            active_pack_label: "vanilla".into(),
+        };
+        console.print(Ok(
+            "Type help. Click buttons or type visual classic|hd2x|1080p|vga, god, boot.".into(),
+        ));
+        console
+    }
+
+    pub fn set_visual_status(&mut self, preset: &str, pack_label: Option<&str>) {
+        self.active_visual = preset.to_ascii_lowercase();
+        self.active_pack_label = pack_label
+            .filter(|label| !label.is_empty())
+            .unwrap_or("vanilla")
+            .to_owned();
+    }
+
+    pub fn configure_ai(&mut self, choice: crate::cli::AiChoice, manifest: Option<AiModManifest>) {
+        self.ai = Some((choice, manifest));
+    }
+
+    pub fn update_ping_context(&mut self, runtime: &mut crate::sim::Runtime, read_target: bool) {
+        let session = runtime
+            .session_counters()
+            .map(|(generation, _)| (runtime.outer_generation(), generation));
+        if session != self.ping_session {
+            self.ping = None;
+            self.ping_session = session;
+        }
+        if read_target {
+            self.ping_target = runtime
+                .read_observation()
+                .map(|view| (view.player_x, view.player_y));
+        }
+    }
+
+    fn ai_status(&mut self) {
+        let Some((choice, manifest)) = &self.ai else {
+            self.print(Ok(
+                "Campaign AI configuration is unavailable in this realm".into()
+            ));
+            return;
+        };
+        let opponent =
+            crate::cli::opponent_label(manifest.as_ref().map(|m| m.name.as_str()), choice.tier);
+        let badge = manifest.as_ref().map_or("Classic 1995 FSM".into(), |m| {
+            format!("{} v{}", m.name, m.version)
+        });
+        let mut lines = vec![format!(
+            "AI [{badge}]  {opponent}  |  {} configured wingmen",
+            choice.wingmen
+        )];
+        if let Some(manifest) = manifest {
+            lines.push(format!(
+                "Policies  {}",
+                manifest
+                    .policies
+                    .iter()
+                    .map(|entry| format!("{} ({:?})", entry.path, entry.role))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+        if choice.tier.is_some() || choice.wingmen > 0 {
+            lines.push("Campaign AI running  Classic 1995 FSM  |  0 wingmen".into());
+        }
+        if let Some((order, x, y)) = self.ping {
+            lines.push(format!(
+                "Last wingman order  {}  ({x}, {y})",
+                order_label(order)
+            ));
+        }
+        for line in lines {
+            self.print(Ok(line));
+        }
+    }
+
+    fn send_ping(&mut self, order: SquadOrder) {
+        let Some((x, y)) = self.ping_target else {
+            self.print(Err(
+                "Enter a campaign mission to issue a wingman order".into()
+            ));
+            return;
+        };
+        self.ping = Some((order, x, y));
+        self.print(Ok(format!(
+            "Wingman order recorded  {}  ({x}, {y})",
+            order_label(order)
+        )));
+    }
+
+    pub fn print(&mut self, result: Result<String, String>) {
+        let (line, error) = match result {
+            Ok(line) => (line, false),
+            Err(line) => (line, true),
+        };
+        if self.log.len() == 256 {
+            self.log.pop_front();
+        }
+        self.log.push_back((line, error));
+        self.scroll = 0;
+    }
+
+    pub fn is_toggle(event: &Event) -> bool {
+        matches!(
+            event,
+            Event::KeyDown {
+                scancode: sdl::SC_GRAVE | sdl::SC_F10,
+                ..
+            }
+        ) || matches!(event, Event::TextInput(text) if text == "?")
+    }
+
+    pub fn handle(&mut self, event: &Event, missions: &[(&str, &str)]) -> Option<ConsoleCommand> {
+        if Self::is_toggle(event) {
+            if !matches!(event, Event::KeyDown { repeat: true, .. }) {
+                self.open = !self.open;
+            }
+            return None;
+        }
+        match event {
+            Event::TextInput(text) if text != "`" && text != "~" => {
+                if self.prompt.len() + text.len() <= 256 {
+                    self.prompt.push_str(text);
+                }
+            }
+            Event::KeyDown { scancode, .. } => match *scancode {
+                sdl::SC_ESCAPE => self.open = false,
+                sdl::SC_BACKSPACE => {
+                    self.prompt.pop();
+                }
+                sdl::SC_TAB => {
+                    let prefix = self.prompt.trim_start().to_ascii_lowercase();
+                    let mut candidates = console::complete(&prefix);
+                    candidates.extend(
+                        AI_COMMANDS
+                            .iter()
+                            .filter(|command| command.starts_with(&prefix))
+                            .map(|command| (*command).to_owned()),
+                    );
+                    if candidates.len() == 1 {
+                        self.prompt = format!("{} ", candidates[0]);
+                    } else if !candidates.is_empty() {
+                        self.print(Ok(candidates.join("  ")));
+                    }
+                }
+                sdl::SC_UP | sdl::SC_DOWN => {
+                    self.history_index = if *scancode == sdl::SC_UP {
+                        self.history_index.saturating_sub(1)
+                    } else {
+                        (self.history_index + 1).min(self.history.len())
+                    };
+                    self.prompt = self
+                        .history
+                        .get(self.history_index)
+                        .cloned()
+                        .unwrap_or_default();
+                }
+                sdl::SC_RETURN => {
+                    let line = std::mem::take(&mut self.prompt);
+                    return self.submit(line.trim());
+                }
+                _ => {}
+            },
+            Event::MouseWheel { dy } => {
+                self.scroll = self
+                    .scroll
+                    .saturating_add_signed(*dy as isize)
+                    .min(self.log.len().saturating_sub(1));
+            }
+            Event::MouseDown { button: 1, x, y } if *x >= 8 && *x < 632 => {
+                if (18..37).contains(y) {
+                    let actions = [
+                        "visual classic",
+                        "visual hd2x",
+                        "visual 1080p",
+                        "visual vga",
+                        "god",
+                        "give all",
+                        "win",
+                        "unlock_all",
+                    ];
+                    if let Some(action) = actions.get(((*x - 8) / 78) as usize) {
+                        return self.submit(action);
+                    }
+                } else if (45..145).contains(y) {
+                    let index = (((*y - 45) / 17) * 5 + (*x - 8) / 125) as usize;
+                    if let Some((_, id)) = missions.get(index) {
+                        return Some(ConsoleCommand::Map((*id).into()));
+                    }
+                }
+            }
+            _ => {}
+        }
+        None
+    }
+
+    fn submit(&mut self, line: &str) -> Option<ConsoleCommand> {
+        if line.is_empty() {
+            return None;
+        }
+        if self.history.back().is_none_or(|previous| previous != line) {
+            if self.history.len() == 64 {
+                self.history.pop_front();
+            }
+            self.history.push_back(line.into());
+        }
+        self.history_index = self.history.len();
+        self.print(Ok(format!("> {line}")));
+        self.line = line.to_owned();
+        let normalized = line.to_ascii_lowercase();
+        let words: Vec<_> = normalized.split_whitespace().collect();
+        match words.as_slice() {
+            ["bug" | "feedback", ..] => {
+                let message = line
+                    .split_once(char::is_whitespace)
+                    .map_or("", |(_, message)| message.trim());
+                if message.is_empty() {
+                    self.print(Err("Usage: bug <message>".into()));
+                } else {
+                    let result = self.save_feedback(message);
+                    self.print(result);
+                }
+                return None;
+            }
+            ["status" | "ai_status"] => {
+                self.ai_status();
+                return None;
+            }
+            [
+                "ping",
+                directive @ ("escort" | "gather" | "attack" | "defend"),
+            ] => {
+                self.send_ping(match *directive {
+                    "escort" => SquadOrder::Escort,
+                    "gather" => SquadOrder::GatherMana,
+                    "attack" => SquadOrder::AttackTarget,
+                    _ => SquadOrder::DefendCastle,
+                });
+                return None;
+            }
+            ["ping", ..] => {
+                self.print(Err("Usage: ping escort|gather|attack|defend".into()));
+                return None;
+            }
+            _ => {}
+        }
+        match console::parse_command(line) {
+            Ok(ConsoleCommand::Clear) => self.log.clear(),
+            Ok(ConsoleCommand::Help) => {
+                self.print(Ok([console::COMMANDS, AI_COMMANDS].concat().join("  ")))
+            }
+            Ok(ConsoleCommand::Timescale(scale)) => {
+                self.timescale = scale;
+                self.print(Ok(format!("Timescale {scale}")));
+            }
+            Ok(command) => return Some(command),
+            Err(err) => self.print(Err(err.into())),
+        }
+        None
+    }
+
+    fn save_feedback(&self, message: &str) -> Result<String, String> {
+        use std::io::Write;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|e| e.to_string())?;
+        let id = format!("fb-desktop-{}-{}", now.as_nanos(), std::process::id());
+        let title: String = message.chars().take(200).collect();
+        let ai = self.ai.as_ref().map(|(choice, manifest)| {
+            serde_json::json!({
+                "wingmen": choice.wingmen,
+                "tier": format!("{:?}", choice.tier),
+                "mod": manifest.as_ref().map(|m| &m.name),
+            })
+        });
+        let report = serde_json::json!({"id":id, "timestamp_unix":now.as_secs(), "source":"desktop",
+            "author":"player", "category":"bug", "title":title, "description":message,
+            "context":{"visual":self.active_visual,"pack":self.active_pack_label,"ai":ai,
+                "last_wingman_order":self.ping.map(|(order,x,y)| serde_json::json!({"order":order_label(order),"x":x,"y":y}))}});
+        let directory = std::env::var_os("MC2_FEEDBACK_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| "private/playtest-feedback".into());
+        std::fs::create_dir_all(&directory).map_err(|e| format!("Could not save feedback: {e}"))?;
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(directory.join("feedback.jsonl"))
+            .map_err(|e| format!("Could not save feedback: {e}"))?;
+        let mut bytes = serde_json::to_vec(&report).map_err(|e| e.to_string())?;
+        bytes.push(b'\n');
+        file.write_all(&bytes)
+            .map_err(|e| format!("Could not save feedback: {e}"))?;
+        Ok(format!("Feedback saved as {id}"))
+    }
+
+    pub fn command_line(&self) -> &str {
+        &self.line
+    }
+
+    /// Preserve the legibility of the console's logical font over VGA or authored frames.
+    pub fn enlarge_scene(frame: &mut FrameBuf) {
+        if frame.width != 320 {
+            return;
+        }
+        let mut doubled = FrameBuf::new(frame.width * 2, frame.height * 2);
+        for (y, row) in doubled.pixels.chunks_exact_mut(doubled.width).enumerate() {
+            for (x, pixel) in row.iter_mut().enumerate() {
+                *pixel = frame.pixels[(y / 2) * frame.width + x / 2];
+            }
+        }
+        *frame = doubled;
+    }
+
+    pub fn render(&mut self, missions: &[(&str, &str)], frame: &mut FrameBuf) {
+        if !self.open {
+            return;
+        }
+        let gold = pack_rgba(230, 207, 148, 255);
+        let cream = pack_rgba(237, 227, 204, 255);
+        self.panel.clear(pack_rgba(22, 18, 15, 255));
+        self.panel.draw_rect_outline(0, 0, 640, 320, gold);
+        let header = format!(
+            "CONSOLE (F10/~/?)  ACTIVE: {} [{}]   ESC CLOSE",
+            self.active_visual.to_uppercase(),
+            self.active_pack_label
+        );
+        self.panel.draw_tiny_text(&header, 8, 6, gold);
+        for (index, label) in VISUALS
+            .into_iter()
+            .chain(["god", "give all", "win", "unlock all"])
+            .enumerate()
+        {
+            let x = 8 + index as i32 * 78;
+            let active = index < VISUALS.len() && label == self.active_visual;
+            if active {
+                self.panel.fill_rect(x, 18, 74, 17, 132, 92, 34, 255);
+                self.panel.draw_rect_outline(x, 18, 74, 17, gold);
+                self.panel.draw_tiny_text(label, x + 5, 22, gold);
+            } else {
+                self.panel.fill_rect(x, 18, 74, 17, 63, 48, 34, 255);
+                self.panel.draw_tiny_text(label, x + 5, 22, cream);
+            }
+        }
+        for (index, (label, _)) in missions.iter().take(30).enumerate() {
+            let x = 8 + (index % 5) as i32 * 125;
+            let y = 45 + (index / 5) as i32 * 17;
+            let text: String = label.chars().take(17).collect();
+            self.panel.fill_rect(x, y, 120, 15, 50, 42, 33, 255);
+            self.panel
+                .draw_tiny_text(&format!("{} {text}", index + 1), x + 3, y + 4, gold);
+        }
+        let top = if missions.is_empty() { 48 } else { 150 };
+        let lines = self
+            .log
+            .iter()
+            .rev()
+            .skip(self.scroll)
+            .flat_map(|(line, error)| {
+                let wrapped = crate::gfx::wrap_framed_text(line, 6, 620, true);
+                wrapped.into_iter().rev().map(move |line| (line, *error))
+            });
+        for (index, (line, error)) in lines.take((290 - top) / 10).enumerate() {
+            let color = if error {
+                pack_rgba(255, 151, 118, 255)
+            } else {
+                cream
+            };
+            self.panel
+                .draw_tiny_text(&line, 8, 286 - index as i32 * 10, color);
+        }
+        self.panel.fill_rect(6, 300, 628, 16, 46, 34, 23, 255);
+        let tail: String = self
+            .prompt
+            .chars()
+            .rev()
+            .take(100)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
+        self.panel
+            .draw_tiny_text(&format!("> {tail}_"), 10, 305, gold);
+        let width = frame.width;
+        let logical_height = if frame.height * 4 < frame.width * 3 {
+            400
+        } else {
+            480
+        };
+        let rows = frame.height * 320 / logical_height;
+        for (y, row) in frame.pixels.chunks_exact_mut(width).take(rows).enumerate() {
+            let source = y * logical_height / frame.height * 640;
+            for (x, pixel) in row.iter_mut().enumerate() {
+                *pixel = self.panel.pixels[source + x * 640 / width];
+            }
+        }
+    }
+}
+
+fn order_label(order: SquadOrder) -> &'static str {
+    match order {
+        SquadOrder::None => "None",
+        SquadOrder::Escort => "Escort",
+        SquadOrder::GatherMana => "Gather Mana",
+        SquadOrder::AttackTarget => "Attack Target",
+        SquadOrder::DefendCastle => "Defend Castle",
+    }
+}
+
+pub fn mission_id<'a>(missions: &'a [(&str, &str)], query: &str) -> Option<&'a str> {
+    query
+        .parse::<usize>()
+        .ok()
+        .and_then(|index| missions.get(index.checked_sub(1)?).map(|row| row.1))
+        .or_else(|| {
+            missions
+                .iter()
+                .find(|(_, id)| id.eq_ignore_ascii_case(query))
+                .map(|row| row.1)
+        })
+        .or_else(|| {
+            missions
+                .iter()
+                .find(|(name, id)| name.to_ascii_lowercase().contains(query) || id.contains(query))
+                .map(|row| row.1)
+        })
+}
+
+pub fn runtime_command(handle: u64, generation: u64, line: &str) -> Result<String, String> {
+    let bytes = serde_json::to_vec(&serde_json::json!({"operation":"execute", "line":line}))
+        .map_err(|e| e.to_string())?;
+    let mut output = [0_u8; 4096];
+    let mut length = 0;
+    let code = sim_capi::mc_game_session_debug_command_json_v1(
+        handle,
+        generation,
+        bytes.as_ptr(),
+        bytes.len() as u32,
+        output.as_mut_ptr(),
+        output.len() as u32,
+        &mut length,
+    );
+    crate::sim::check(code, "playtest command")?;
+    let result: serde_json::Value =
+        serde_json::from_slice(&output[..length as usize]).map_err(|e| e.to_string())?;
+    result["message"]
+        .as_str()
+        .map(str::to_owned)
+        .ok_or("Missing console response".into())
+}

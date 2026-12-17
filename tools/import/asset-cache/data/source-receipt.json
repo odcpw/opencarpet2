@@ -1,0 +1,222 @@
+{
+  "authority": "captured_historical_source_receipt",
+  "commit": "6806c7204d17220ecc0430759f784aea8ee2ddb2",
+  "working_tree_files_read": false,
+  "validated_blob_sha256": {
+    "remc2/engine/Events.cpp": "7ccdc4ad338e7f3e4287ceefc0459fba85dc4f48808bfe5139c0386548a052c3",
+    "remc2/engine/EventsFunctions.cpp": "3b01de678aff9f8662ef22a4790d5a47cb152de25592c3eeb42183e4783c503f",
+    "remc2/engine/GameBitmapIndexes.h": "269c1b921ac5d68c2521335bee2b393f177d7bece7236d400e0caa8329bf5b05",
+    "remc2/engine/GameRenderOriginal.cpp": "d15c1cc0042adbe103b2bcc664aed468914d82c8bb6cf0ea99485c4e04de987f",
+    "remc2/engine/GameUI.cpp": "92b5f63db493277dcdd717c4a94213aafd8a17db395e21d007829cc4eea4650f",
+    "remc2/engine/LevelInit.cpp": "8fcb4a136901adf998440d933b8cc8b3c43d78b2ab19b7cc0c1051a2dc533ca8",
+    "remc2/engine/UVTable_D4350.cpp": "74f60d14366223a5f3bacb09ea5be7d5ba46e9c3dd56dc06aa9e9e3c6356295c",
+    "remc2/engine/engine_support.cpp": "a5d1812f796c690cd0fc7ea7f46cdb64bd9b73d999c632b04f9ea1e2806f4386",
+    "remc2/utilities/Maths.cpp": "8bed55e5c132a2485c3258d75cb7714def2c0bd9cf17839b1bfa4b0c659d52c0"
+  },
+  "validated_blob_count": 9,
+  "files": [
+    {
+      "path": "remc2/engine/GameRenderOriginal.cpp",
+      "bytes": 458827,
+      "line_count": 14425,
+      "blob_sha256": "d15c1cc0042adbe103b2bcc664aed468914d82c8bb6cf0ea99485c4e04de987f",
+      "spans": [
+        {
+          "first_line": 127,
+          "last_line": 238,
+          "line_count": 112,
+          "sha256": "7086005dd85fbafa827d5767f38fd99b7b9a3a381acc56699b1c8ac542009329",
+          "purpose": "world postprocess mode selection, blur and smoothing"
+        }
+      ]
+    },
+    {
+      "path": "remc2/engine/EventsFunctions.cpp",
+      "bytes": 1879512,
+      "line_count": 63676,
+      "blob_sha256": "3b01de678aff9f8662ef22a4790d5a47cb152de25592c3eeb42183e4783c503f",
+      "spans": [
+        {
+          "first_line": 21496,
+          "last_line": 22059,
+          "line_count": 564,
+          "sha256": "d179a0dc1583e7edddcf546020f954505b4d9bf1433863b9803ecb290184e979",
+          "purpose": "DrawGameFrame fixed-profile writer tree"
+        },
+        {
+          "first_line": 22063,
+          "last_line": 22195,
+          "line_count": 133,
+          "sha256": "084a7bdae9fec98d36c84fb23696f92cc392740c046b89086d9881a3dcc0996d",
+          "purpose": "pause, level-end and live notification text"
+        },
+        {
+          "first_line": 22237,
+          "last_line": 22360,
+          "line_count": 124,
+          "sha256": "75d23a9acfaef13e1395cbe121045ef5a8b31dcf58a6ebc231f47e159b6141be",
+          "purpose": "map-score tiles, names, scores, lines and help state"
+        },
+        {
+          "first_line": 31816,
+          "last_line": 31869,
+          "line_count": 54,
+          "sha256": "7f5c18a35ba922bc6a27c1784b4f91fac9c1b6f224faf3ab58bf59f225575cb5",
+          "purpose": "present-boundary update and MAIN writer order"
+        },
+        {
+          "first_line": 42930,
+          "last_line": 42940,
+          "line_count": 11,
+          "sha256": "3fa496a7d96dabe91bab7a40d0d347dc66431e5b4ffa1315c75712eb634c8098",
+          "purpose": "reset setting-byte initialization"
+        },
+        {
+          "first_line": 43160,
+          "last_line": 43175,
+          "line_count": 16,
+          "sha256": "61c0d21783745b9871681c179f4d1dbc58802522e523fbd0151c4e98c7cf43f6",
+          "purpose": "reset show-help state"
+        },
+        {
+          "first_line": 32113,
+          "last_line": 32150,
+          "line_count": 38,
+          "sha256": "b83aa531e0710fa9b7a2c06710fcb8ba1c934c6895f0343002a496860776cd87",
+          "purpose": "reset title loader and CopyScreen_85B20 MAIN copy"
+        },
+        {
+          "first_line": 44066,
+          "last_line": 44283,
+          "line_count": 218,
+          "sha256": "7a38a03f034d79137a8a81f2c336cf7051d4deb0f30b2f738b0b8727f0df0e80",
+          "purpose": "class-9 constructor and xclass/xmodel rewrites"
+        },
+        {
+          "first_line": 22445,
+          "last_line": 22468,
+          "line_count": 24,
+          "sha256": "b85520d09a0a86aea423cca46ec9d6158fbb10504c0e532ae50c138fd6da5f35",
+          "purpose": "two-by-thirteen spell-family menu domain"
+        },
+        {
+          "first_line": 22615,
+          "last_line": 22628,
+          "line_count": 14,
+          "sha256": "2afc29b9d5d424a0f4e7ac48dd1f9fe9039acfa320fab254a9842e137a155ff0",
+          "purpose": "three-tier spell selector formula"
+        },
+        {
+          "first_line": 47196,
+          "last_line": 47200,
+          "line_count": 5,
+          "sha256": "2da21047f776fd79ce028aabd8a7ddfd931b8e1019db7ef9674eb3cd84e77c73",
+          "purpose": "fixed high-speed-system reset"
+        }
+      ]
+    },
+    {
+      "path": "remc2/engine/GameUI.cpp",
+      "bytes": 160640,
+      "line_count": 5277,
+      "blob_sha256": "92b5f63db493277dcdd717c4a94213aafd8a17db395e21d007829cc4eea4650f",
+      "spans": [
+        {
+          "first_line": 350,
+          "last_line": 380,
+          "line_count": 31,
+          "sha256": "d104794d00e800d8e7060d9e1b90f14b1a738bdecbf1c6154de3c3fb5cb156a1",
+          "purpose": "top-status spell-family selector formula"
+        },
+        {
+          "first_line": 4597,
+          "last_line": 4632,
+          "line_count": 36,
+          "sha256": "c3f0b13e938c0ec83751f5bbecbb05352b0f588e4835ef90091715695f03edce",
+          "purpose": "OK/cancel strings, bitmaps and cursor"
+        },
+        {
+          "first_line": 4702,
+          "last_line": 4888,
+          "line_count": 187,
+          "sha256": "a74a1fd29aba0c70405b4a26ed321bef1a5308987f271f65e1a61a4f4beae749",
+          "purpose": "chat, options and pause menu writers"
+        },
+        {
+          "first_line": 4983,
+          "last_line": 5146,
+          "line_count": 164,
+          "sha256": "0ef000b08be397c52ac1d9d1a76726d53aca87495b384dc09bd16a4600af5bf4",
+          "purpose": "pause recursive help and options-menu writers"
+        },
+        {
+          "first_line": 5151,
+          "last_line": 5265,
+          "line_count": 115,
+          "sha256": "95e4e16b19cff86904066de87e50b45af4cc4bcacdc758554f1ae52c152ae6cb",
+          "purpose": "volume bars and recursive language help writer"
+        }
+      ]
+    },
+    {
+      "path": "remc2/engine/Events.cpp",
+      "bytes": 108116,
+      "line_count": 5789,
+      "blob_sha256": "7ccdc4ad338e7f3e4287ceefc0459fba85dc4f48808bfe5139c0386548a052c3",
+      "spans": [
+        {
+          "first_line": 5186,
+          "last_line": 5190,
+          "line_count": 5,
+          "sha256": "3a12b20ee05813dcf799fcd7778bab36317743c2eb6ebe54d2df1474314f1925",
+          "purpose": "class/subtype constructor-table dispatch"
+        }
+      ]
+    },
+    {
+      "path": "remc2/engine/LevelInit.cpp",
+      "bytes": 1816,
+      "line_count": 52,
+      "blob_sha256": "8fcb4a136901adf998440d933b8cc8b3c43d78b2ab19b7cc0c1051a2dc533ca8",
+      "spans": [
+        {
+          "first_line": 18,
+          "last_line": 51,
+          "line_count": 34,
+          "sha256": "8f9dab15b068e510a2f3e8a23b805c75b48d1494979f40f8f4b5ebff4a18aef0",
+          "purpose": "Night palette, cursor, font and display reset"
+        }
+      ]
+    },
+    {
+      "path": "remc2/engine/GameBitmapIndexes.h",
+      "bytes": 2279,
+      "line_count": 63,
+      "blob_sha256": "269c1b921ac5d68c2521335bee2b393f177d7bece7236d400e0caa8329bf5b05",
+      "spans": [
+        {
+          "first_line": 1,
+          "last_line": 61,
+          "line_count": 61,
+          "sha256": "8d8236d4fc907bebd04efd1e6d02e63369081ad35eca6d0e5293c6a48ae02bb7",
+          "purpose": "mechanical UI selector constants"
+        }
+      ]
+    },
+    {
+      "path": "remc2/engine/engine_support.cpp",
+      "bytes": 138749,
+      "line_count": 2971,
+      "blob_sha256": "a5d1812f796c690cd0fc7ea7f46cdb64bd9b73d999c632b04f9ea1e2806f4386",
+      "spans": [
+        {
+          "first_line": 90,
+          "last_line": 105,
+          "line_count": 16,
+          "sha256": "59eb20922c23d07f140e6dcd3f9fc2c25e6ec154b190939cbacf33c5867164c5",
+          "purpose": "static-storage runtime control state"
+        }
+      ]
+    }
+  ]
+}

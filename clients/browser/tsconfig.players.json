@@ -1,0 +1,6 @@
+{
+  "extends": "./tsconfig.json",
+  // The original Flight Lab entry point alone imports the generated sim_wasm
+  // package. The campaign, authored player, boot screen and arena run without it.
+  "exclude": ["src/main.ts"]
+}

@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Use Zig's Darwin headers and libSystem stub. Rust's ld64 understands the
+# exported_symbols_list produced by rustc for the browser's C ABI.
+set -eu
+base="$(dirname "$0")"
+zig=("$base"/venv/lib/python*/site-packages/ziglang)
+if [[ " $* " == *" -c "* ]]; then
+  exec "${zig[0]}/zig" cc -target "$MAC_ARCH-macos.12.0" "$@"
+fi
+linker="$(rustc --print sysroot)/lib/rustlib/x86_64-unknown-linux-gnu/bin/gcc-ld/ld64.lld"
+sdk="${zig[0]}/lib/libc/darwin"
+args=()
+previous=""
+install_name=()
+for opt in "$@"; do
+  if [[ "$previous" == -o && "$opt" == *.dylib ]]; then
+    install_name=("-Wl,-install_name,@loader_path/${opt##*/}")
+  fi
+  previous="$opt"
+  case "$opt" in
+    -lm|-lc) ;; # Both live in libSystem on Darwin.
+    # Rust libc declares iconv even for the lobby, which never calls it.
+    # The minimal SDK has no iconv stub. Any actual use still fails linking.
+    -liconv) ;;
+    *) args+=("$opt") ;;
+  esac
+done
+exec clang --target="$MAC_ARCH-apple-macos12.0" --ld-path="$linker" \
+    -Wl,-syslibroot,"$sdk",-Z -L"$sdk" \
+    -Wl,-platform_version,macos,12.0,15.1,-headerpad,0x1000 "${install_name[@]}" "${args[@]}"

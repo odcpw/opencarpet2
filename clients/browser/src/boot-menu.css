@@ -1,0 +1,27 @@
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100dvh; display: grid; place-items: center; background: #14110e; color: #e6cf94; font-family: Georgia, serif; }
+#launcher { position: relative; width: min(100vw, 640px); height: min(75vw, 480px); container-type: inline-size; outline: 1px solid #8d7248; background:
+  repeating-linear-gradient(115deg, #32271f55 0 1px, transparent 1px 7px),
+  radial-gradient(ellipse at 30% 15%, #493b2e, #2a2018 80%); }
+#launcher::before { content: ''; position: absolute; inset: 4%; border: 1px solid #b89b5e; pointer-events: none; }
+header, #realms, #inspector, footer, #notice { position: absolute; }
+header { left: 6.25%; top: 7.8%; }
+h1, h2, p { margin: 0; }
+h1 { font-size: 4.5cqw; font-weight: normal; }
+header p, label, small, #mode { font-size: 2cqw; letter-spacing: .05em; }
+#realms { left: 6.25%; top: 17.5%; width: 50%; height: 58.5%; overflow: auto; }
+button, select { font: inherit; min-width: 0; color: inherit; cursor: pointer; }
+button { border: 1px solid #866947; background: linear-gradient(#473b31, #352922); }
+button:hover, button[aria-pressed="true"], :focus-visible { outline: 1px solid #f7d999; outline-offset: -2px; background: #624a32; }
+button:disabled { opacity: .56; cursor: default; }
+#realms button { display: block; text-align: left; width: 100%; min-height: 15%; padding: .8cqw 1.5cqw; font-size: 2.6cqw; margin-bottom: 1%; }
+small { display: block; color: #e2bd81; margin-top: .15em; }
+#inspector { left: 58.75%; top: 17.5%; width: 35%; height: 58.5%; padding: 1.45cqw 1.8cqw; overflow: auto; background: #c0a36b; color: #302017; border: 1px solid #e6cf94; box-shadow: inset 0 0 18px #5f452c8c; }
+h2 { font-size: 3.2cqw; line-height: 1; }
+#description { font-size: 2.1cqw; margin-top: .4em; max-height: 3.6em; overflow: auto; overflow-wrap: anywhere; }
+#namespace { font: 1.8cqw ui-monospace, monospace; margin: .3em 0 .5em; overflow-wrap: anywhere; }
+#inspector label { display: block; margin: .3em 0 .1em; }
+select { display: block; width: 100%; padding: .16em .35em; border: 1px solid #785d3b; background: #e1c284; color: #302017; font-size: 2.15cqw; }
+select:disabled { opacity: .65; cursor: default; }
+footer { left: 6.25%; top: 79.6%; width: 87.5%; height: 10%; display: grid; grid-template-columns: repeat(3,1fr); gap: 2%; font-size: 2.55cqw; }
+#notice { left: 6.25%; top: 91%; width: 88%; font-size: 2cqw; }

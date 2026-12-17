@@ -1,0 +1,86 @@
+# Testing one-host co-op and PvP
+
+The host needs one prepared English campaign. Players open the hub in separate
+browsers. The hub assigns a room one Rust simulation and gives each player a
+different slot. The players can choose different graphics modes.
+
+The browser renders locally. It receives map and presentation data, including
+textures, sprites and audio, from the host. This is different from streaming a
+video of a desktop. Keep the test private. A room code identifies a room.
+Access to the server is controlled separately. In the [standalone player](../../tools/launcher/PLAY.md#play-with-friends),
+choose **Host friends** for a private lobby with a per-session password.
+The usual **Play** action keeps solo play on this computer.
+
+The separate public multiplayer demo uses `--mc2-demo` and a dedicated
+five-mission installation. The launcher never selects this mode. Full-game
+rooms and invitations stay on the player's own server.
+
+The host browser starts preparing one session while players are still in
+the room. Launch and join requests acquire that same session. If the last
+player leaves a waiting room, the lobby releases the unused bridge.
+Set `MC2_TEST_DIRECT_INVITE=1` to exercise the room URL and name prompt
+instead of manual code entry. The browser test also checks the in-flight
+menu and prints times to the roster and to flight.
+Set `MC2_TEST_REJOIN=1` to disconnect and rejoin the waiting room and
+`MC2_TEST_SWITCH_LOOK=1` to switch a guest to Repainted mid-flight.
+Use `MC2_TEST_GUEST_LOOK=living` for everyone to use the default graphics.
+Set `MC2_TEST_PLAYERS` to 2, 3 or 4. Each browser must render its first
+frame and advance another 30 simulation ticks in the same game process.
+
+## Reproduce on Linux
+
+This check uses a loopback-only hub, a separate test profile, and two isolated
+Chromium contexts. Run the commands from the checkout root with Python 3.11+,
+Rust, SDL2 development headers, Node, pnpm and a systemd user session. Install
+the campaign with the [player](../../tools/launcher/PLAY.md) first.
+
+```sh
+cargo build --locked --release -p sim-lobby
+cargo build --locked --release --manifest-path clients/desktop/Cargo.toml --features browser-frontend --lib
+pnpm --dir clients/browser install --frozen-lockfile
+pnpm --dir clients/browser build:players
+```
+
+Set `MC2_TEST_MANIFEST` to a different prepared campaign manifest if needed.
+Use an unused port and a fresh test directory. Run this block in Bash.
+
+```bash
+(
+  set -eu
+  data="${XDG_DATA_HOME:-$HOME/.local/share}"
+  manifest="${MC2_TEST_MANIFEST:-$data/opencarpet2/private/current/game-manifest.json}"
+  test -f "$manifest"
+  export MC2_TEST_HUB=http://127.0.0.1:18788
+  mkdir -p private
+  session=$(mktemp -d "$PWD/private/coop-check.XXXXXXXX")
+  unit="opencarpet2-check-$$"
+  flags=()
+  for arg in "$PWD/clients/browser/original_bridge.py" \
+      --host 127.0.0.1 --port '{port}' --allow-host 127.0.0.1:18788 \
+      --game "$(realpath "$manifest")" --entry-choice 'Full intro' \
+      --library "$PWD/target/release/libmc2_frontend.so" \
+      --web-root "$PWD/clients/browser/dist" --renderer geometry --desktop-frontend; do
+    flags+=(--mc2-spawn-arg "$arg")
+  done
+  systemd-run --user --collect --unit="$unit" --working-directory="$PWD" \
+    --setenv=MC_REPO_ROOT="$PWD" --setenv=MC_LAUNCHER_LOCAL="$PWD" \
+    "$PWD/target/release/sim-lobby" --bind 127.0.0.1:18788 --public-url "$MC2_TEST_HUB" \
+    --feedback-dir "$session/feedback" --stats-dir "$session/stats" \
+    --mc2-profile-root "$session/profiles" --mc2-pool-max 2 --mc2-pool-base-port 18223 \
+    --mc2-spawn-bin "$(command -v python3)" "${flags[@]}"
+  trap 'systemctl --user stop "$unit"' EXIT
+  curl --retry 5 --retry-connrefused -fsS "$MC2_TEST_HUB/api/health"
+  systemctl --user is-active --quiet "$unit"
+  CHROME="${CHROME:-$(command -v chromium)}" node clients/browser/tests/hub-coop.mjs
+)
+```
+
+The check creates a room, joins by code, readies both players and launches
+Mission 1. It requires distinct slots, both clients reporting two humans and
+advancing 30 or more ticks, and one active campaign process. The transient unit
+stops the hub and its children when the check exits. Test profiles stay under
+`private/`. Run [the solo audio check](../../clients/browser/tests/hub-launch.mjs)
+against a separate disposable hub with the intro enabled.
+
+This exercise covers room admission and entry into flight. Disconnect recovery,
+campaign transitions and full-length sessions need separate playtests.

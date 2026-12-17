@@ -1,0 +1,27 @@
+{
+  "schema": "carpet-ai-mod/v1",
+  "id": "neural-wizards",
+  "name": "Neural Wizards",
+  "version": "1.0.0",
+  "author": "Carpet AI",
+  "policies": [
+    {
+      "personality": "aggressive_duelist",
+      "role": "rival_wizard",
+      "path": "duelist.carpetai",
+      "sha256": "c4372a91766d2b7c731f27ade3013edcf0cc1febd81b878c5f79054a62f75ade"
+    },
+    {
+      "personality": "castle_rusher",
+      "role": "rival_wizard",
+      "path": "castle_rusher.carpetai",
+      "sha256": "c91d61cebd8890920e1e1932fbc1e3853f3306e55ccd78fe28fb66c7146c5965"
+    },
+    {
+      "personality": "coop_wingman",
+      "role": "coop_wingman",
+      "path": "coop_wingman.carpetai",
+      "sha256": "49cccb83621fa400d1024eec26f0165bcfb97df040e5e42791b4e29a1461f63a"
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+name: Publish OpenCarpet2 website
+on:
+  workflow_dispatch:
+    inputs:
+      sha256:
+        description: SHA-256 of the reviewed opencarpet2-pages.zip
+        required: true
+        type: string
+
+permissions: {}
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  package:
+    if: github.repository == 'odcpw/opencarpet2' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Fetch the reviewed site without checking out any game code
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ inputs.sha256 }}
+        run: |
+          [[ "$DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          gh release download website --repo "$GITHUB_REPOSITORY" --pattern opencarpet2-pages.zip
+          echo "$DIGEST  opencarpet2-pages.zip" | sha256sum --check -
+          unzip -q opencarpet2-pages.zip -d site
+          test -s site/index.html
+          test -z "$(find site -type l -print -quit)"
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+
+  deploy:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment

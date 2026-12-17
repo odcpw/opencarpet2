@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <link rel="icon" href="data:,">
+  <title>Magic Carpet II · Browser Campaign</title>
+  <style>
+    :root{color-scheme:dark;font:15px system-ui,sans-serif;color:#eee4ca;background:#070808}
+    *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden}
+    body{display:grid;place-items:center}button{font:inherit;color:inherit;min-height:44px;padding:.65rem 1rem;border:1px solid #877758;background:#242722;cursor:pointer;border-radius:3px}
+    button:hover{background:#393d30}button:disabled{opacity:.45;cursor:wait}button:focus-visible{outline:2px solid #e8ca87;outline-offset:3px}
+    #stage{width:min(100vw,calc(100dvh * 4 / 3));aspect-ratio:4/3;position:relative;background:#000}
+    body[data-renderer=geometry] #stage{width:100vw;height:100dvh;aspect-ratio:auto}
+    #game-surface{position:absolute;inset:0}
+    #native-menu{position:absolute;inset:50% auto auto 50%;transform:translate(-50%,-50%);width:min(100%,calc(100dvh * 4 / 3));height:auto;aspect-ratio:4/3;z-index:6}
+    #boot-overlay{position:absolute;inset:0;z-index:10;display:grid;place-items:center;background:radial-gradient(circle at 50% 40%,#1c160eeb,#090908f8);padding:24px}
+    #boot-overlay[hidden]{display:none!important}
+    .boot-card{width:min(440px,100%);padding:26px 28px;background:linear-gradient(180deg,#1a1610f5,#0e0d0bf8);border:1px solid #a8874a;border-radius:6px;box-shadow:0 18px 60px #000c;text-align:center}
+    .boot-eyebrow{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#c9a662;margin:0 0 6px}
+    .boot-card h2{font:600 22px Georgia,serif;color:#f4dfaa;margin:0 0 10px}
+    #boot-status{margin:0 0 14px;font-size:14px;color:#d6ccb0;min-height:1.4em}
+    .boot-bar{height:10px;background:#14120e;border:1px solid #766037;border-radius:999px;overflow:hidden;margin:0 0 10px}
+    #boot-fill{display:block;height:100%;width:12%;background:linear-gradient(90deg,#9b7232,#f2cc73);transition:width .16s ease-out}
+    #boot-meta{margin:0;font:12px ui-monospace,SFMono-Regular,Menlo,monospace;color:#b8ad8d;font-variant-numeric:tabular-nums;min-height:1.3em}
+    body[data-native-mode] :is(#curtain,#save-loading,#settings-dialog,#slots-dialog,#abandon-dialog,#menu,#hint,#touch,#look-hint,#fps){display:none!important}
+    body[data-renderer=geometry][data-aspect="4:3"] #game-surface{
+      inset:50% auto auto 50%;transform:translate(-50%,-50%);width:min(100%,calc(100dvh * 4 / 3));height:auto;aspect-ratio:4/3
+    }
+    canvas{display:block;width:100%;height:100%;image-rendering:pixelated;outline:none;touch-action:none}
+    #spell-cursor{display:none;position:absolute;left:50%;top:88.5%;width:24px;height:28px;pointer-events:none;z-index:5;filter:drop-shadow(0 0 1px #000) drop-shadow(1px 2px 2px #000)}
+    #spell-cursor::before{content:"";position:absolute;inset:-2px;background:#0a0b09;clip-path:polygon(0 0,100% 62%,57% 66%,72% 96%,50% 100%,35% 71%,0 100%)}
+    #spell-cursor::after{content:"";position:relative;display:block;width:100%;height:100%;background:#fff1c4;clip-path:polygon(0 0,100% 62%,57% 66%,72% 96%,50% 100%,35% 71%,0 100%)}
+    body[data-game-menu=spells] #original[data-pointer-locked=true]+#spell-cursor{display:block}
+    #curtain{position:absolute;inset:0;display:grid;place-items:center;background:#060909dd;padding:20px}
+    #curtain>.panel{position:relative;max-height:100%;overflow:auto}
+    #title-illustration{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;image-rendering:pixelated;display:none;pointer-events:none}
+    body[data-campaign-art=ready] #curtain[data-screen=title] #title-illustration{display:block}
+    body[data-campaign-art=ready] #curtain[data-screen=title]>.panel{justify-self:end;margin-right:clamp(8px,4vw,48px);width:min(330px,100%)}
+    body[data-campaign-art=ready][data-menu-style=og] #curtain[data-screen=title]{place-items:end end;padding:12px}
+    body[data-campaign-art=ready][data-menu-style=og] #curtain[data-screen=title]>.panel{justify-self:end;margin:0;width:auto;padding:6px 10px;background:#0b100db8;border-color:#665c4388}
+    body[data-campaign-art=ready][data-menu-style=og] #curtain[data-screen=title]>.panel :is(h1,h2,#message,#campaign-continue,#campaign-intro,#campaign-title,#campaign-unlock-all,#load,#slots,#settings,#visual-mode,#fullscreen,#title-music){display:none!important}
+    #og-startup-canvas{display:none;position:absolute;inset:0;margin:auto;width:min(100%,calc(100dvh * 4 / 3));height:min(100%,calc(100vw * 3 / 4));image-rendering:pixelated;z-index:1}
+    body[data-menu-style=og] #curtain[data-screen=title] #og-startup-canvas{display:block}
+    body[data-menu-style=og] #curtain[data-screen=title] #title-illustration{display:none}
+    body[data-menu-style=og] #curtain[data-screen=title]>.panel{display:none!important}
+    #title-music,#menu-style,#visual-mode,#fullscreen,#campaign-unlock-all,#campaign-picker,#controls{display:none!important}
+    #quake-console {
+      position:fixed; top:clamp(8px,6dvh,60px); left:50%; transform:translateX(-50%); z-index:20;
+      width:min(640px,96vw); max-height:90dvh; overflow:auto; box-sizing:border-box; color-scheme:dark;
+      padding:clamp(14px,2.7vw,26px); text-align:left; font:15px/1.4 system-ui,sans-serif; color:#fff0ce;
+      background:radial-gradient(ellipse at 5% 0%,#193947e8,transparent 82%),#071520fa;
+      border:1px solid #cfab69; box-shadow:inset 0 0 0 4px #07131a,inset 0 0 0 5px #c29c5840,0 16px 54px #000a;
+      scrollbar-color:#ac8f5a #081922;
+    }
+    #quake-console[hidden],#quake-console:not([data-section="console"]) :is(.qc-log,.qc-prompt),
+    #quake-console[data-section="console"] .qc-actions,.qc-group-tools:has(.qc-label:only-child) {display:none}
+    .qc-bar,.qc-bar nav,.qc-group,.qc-prompt {display:flex; align-items:center; flex-wrap:wrap; gap:6px}
+    .qc-bar {padding-bottom:12px; border-bottom:1px solid #cca56873; gap:10px}
+    .qc-title {font:small-caps 25px Georgia,serif; letter-spacing:.025em; color:#f8d89a; margin-right:auto}
+    .qc-title::before {content:"◆"; font-size:14px; color:#e2b261; vertical-align:middle; margin-right:10px}
+    #quake-console button {
+      border:1px solid #8ea9ae50; background:#16303d; border-radius:3px; color:#eee8d9;
+      font:500 14px/1.35 system-ui,sans-serif; padding:7px 12px; min-height:35px; cursor:pointer;
+    }
+    #quake-console .qc-bar button {background:none; border-color:transparent; padding:6px 9px}
+    #quake-console .qc-close {font:24px/1 Georgia,serif; padding:0 8px}
+    #quake-console button:hover,#quake-console button:focus-visible {background:#264957; border-color:#f5ce86}
+    #quake-console button:focus-visible,.qc-prompt:focus-within {outline:2px solid #f3d496; outline-offset:2px}
+    #quake-console .qc-bar button[aria-pressed=true] {color:#f7d59a; border-bottom-color:#edc17b; border-radius:0}
+    #quake-console .qc-actions button[data-active=true] {background:linear-gradient(#f8d99b,#deb46a); color:#19212a; border-color:#ffe5ac}
+    .qc-group {margin:11px 0}
+    .qc-group-gfx,.qc-group-cheats,.qc-group-tools {margin-top:16px}
+    .qc-group-cheats,.qc-group-tools {padding-top:14px; border-top:1px solid #b89c6544}
+    .qc-label {width:98px; color:#d9c49f; font:16px Georgia,serif}
+    .qc-log,.qc-prompt {font:14px/1.5 ui-monospace,monospace}
+    .qc-log {height:min(210px,36dvh); overflow:auto; margin:16px 0; color:#b6dfd5; overflow-wrap:anywhere; user-select:text}
+    .qc-prompt {background:#041019; border:1px solid #a38954; padding:5px 7px 5px 11px}
+    .qc-prompt input {flex:1; min-width:64px; color:#fff4d6; background:transparent; border:0; font:inherit; outline:none}
+    .qc-note {margin-top:15px; color:#b0c4cb; font:13px/1.4 system-ui,sans-serif; overflow-wrap:anywhere}
+    #quake-console .qc-error {color:#ffb297}
+    @media(max-width:600px) {
+      .qc-label {width:100%}
+      .qc-bar nav {order:3; flex-basis:100%}
+      #quake-console button {padding:6px 9px}
+      .qc-group button {flex:auto}
+    }
+    #curtain[data-screen=atlas]>.panel{width:min(960px,100%);max-width:none}
+    #campaign-atlas{display:grid;grid-template-columns:minmax(0,3fr) minmax(200px,2fr);gap:20px;align-items:center;margin:.8rem 0 1rem;text-align:left}
+    #campaign-plate{position:relative;width:100%;aspect-ratio:4/3;max-width:min(100%,66dvh);margin:auto;border:1px solid #a48d5d;background:#09090b}
+    #campaign-illustration{display:block;width:100%;height:100%;object-fit:fill;image-rendering:pixelated}
+    .campaign-portal{position:absolute;transform:translate(-50%,-50%);width:clamp(23px,4vw,40px);height:clamp(23px,4vw,40px);min-height:0;padding:0;border:1px solid #bda66d;border-radius:50%;background:#111913bb}
+    .campaign-portal img{width:100%;height:100%;object-fit:contain;image-rendering:pixelated;pointer-events:none}
+    .campaign-portal[aria-pressed=true]{border-color:#f1d28a;box-shadow:0 0 0 2px #16150d,0 0 12px #ffcc7baa;opacity:1}
+    .campaign-portal:disabled{cursor:default}
+    #campaign-mission-title{margin:.25rem 0 .55rem;font-size:clamp(18px,2.4vw,26px);color:#f0d597}
+    #campaign-briefing{margin:0;line-height:1.55}
+    body[data-campaign-art=ready] :is(#settings-dialog,#slots-dialog,#abandon-dialog>.panel),body[data-campaign-art=ready] #curtain[data-screen=pause]>.panel{
+      background:linear-gradient(#111813df,#111813ec),url('/original-api/frontend-art/settings.png') center/cover
+    }
+    @media(max-width:650px){#campaign-atlas{grid-template-columns:1fr;gap:10px}#campaign-plate{max-width:min(100%,52dvh)}
+      body[data-campaign-art=ready] #curtain[data-screen=title]>.panel{justify-self:center;margin-right:0}}
+    #abandon-dialog{position:absolute;inset:0;display:grid;place-items:center;background:#060909aa;padding:20px;z-index:4}
+    #save-loading{position:absolute;inset:0;display:grid;place-items:center;background:#060909ed;padding:20px;z-index:6}
+    #save-loading p{margin:.65rem 0 0;color:#c7cebf}
+    #save-loading-spinner{display:block;width:28px;height:28px;margin:0 auto 1rem;border:3px solid #665c43;border-top-color:#e6cf94;border-radius:50%;animation:save-loading-spin 1s linear infinite}
+    @keyframes save-loading-spin{to{transform:rotate(360deg)}}
+    @media(prefers-reduced-motion:reduce){#save-loading-spinner{animation:none}}
+    #curtain[hidden], [hidden]{display:none!important}.panel{max-width:510px;text-align:center;padding:28px;background:#101612f2;border:1px solid #665c43;box-shadow:0 12px 60px #0008}
+    h1{font:500 clamp(24px,4vw,38px) Georgia,serif;margin:0 0 .4rem;color:#e6cf94}h2{font-size:17px;font-weight:400;margin:.5rem 0 1.3rem;color:#afbaa8}
+    #message{white-space:pre-wrap;line-height:1.5;margin:.7rem 0 1.1rem}.actions{display:flex;justify-content:center;flex-wrap:wrap;gap:8px}
+    #controls{line-height:1.7;color:#aab5a6;font-size:13px;margin:18px 0 0}#menu{position:fixed;right:max(10px,env(safe-area-inset-right));bottom:10px;z-index:3;background:#101912b8}
+    #campaign-stats{display:grid;grid-template-columns:1fr auto;gap:.35rem 2rem;text-align:left;font-variant-numeric:tabular-nums}
+    #campaign-stats dd{margin:0;text-align:right}#campaign-picker{display:block;margin:1rem auto}#campaign-picker select{font:inherit;max-width:100%;margin-left:.5rem}
+    #campaign{margin-bottom:8px}#settings-dialog{color:inherit;max-width:min(440px,calc(100% - 24px));max-height:calc(100% - 24px);overflow-y:auto;text-align:left}
+    #settings-dialog::backdrop,#slots-dialog::backdrop{background:#060909bb}#settings-form{display:grid;gap:.7rem}
+    #settings-form label{display:flex;gap:1rem;align-items:center;justify-content:space-between}
+    #settings-form input{font:inherit;max-width:50%}#settings-error,#slots-error{color:#ffb293;margin:0}
+    #settings-keys{border:1px solid #4d4736;border-radius:3px;padding:.45rem .65rem;background:#141a16}
+    #settings-keys summary{cursor:pointer;user-select:none;color:#e6cf94}
+    #settings-keys-list{display:grid;gap:.35rem;margin:.6rem 0}
+    .key-row{display:flex;gap:.75rem;align-items:center;justify-content:space-between;font-size:14px}
+    .key-row button{min-height:32px;min-width:118px;padding:.25rem .6rem;font-size:13px}
+    .key-row button[data-capturing=true]{border-color:#e8ca87;background:#3a3520;color:#fff2cc}
+    #slots-dialog{color:inherit;max-width:min(540px,calc(100% - 24px));max-height:calc(100% - 24px);text-align:left}
+    #slots-list{display:grid;gap:.45rem;margin:.75rem 0}
+    .slot-row{display:grid;grid-template-columns:2.2rem 1fr auto auto;gap:.45rem;align-items:center}
+    .slot-row input{font:inherit;min-width:0;padding:.35rem .5rem;background:#191f1b;color:inherit;border:1px solid #665c43;border-radius:3px}
+    .slot-row button{min-height:34px;padding:.3rem .65rem}
+    .slot-meta{grid-column:2 / -1;font-size:12px;color:#aab5a6;margin-top:-.25rem}
+    #flight-tip{position:fixed;bottom:36px;left:10px;z-index:3;margin:0;padding:4px 8px;color:#fff;background:#17130ddb;font-size:12px;pointer-events:none}
+    #hint{position:fixed;bottom:9px;left:10px;right:70px;font-size:12px;color:#bbb9a5;pointer-events:none;text-shadow:0 1px 3px #000}
+    #flight-status{position:absolute;z-index:140;top:12px;left:50%;transform:translateX(-50%);pointer-events:none;padding:.28rem .7rem;border-radius:1rem;background:#160f10dd;color:#ffe5c6;font:600 12px/1.4 system-ui;font-variant-numeric:tabular-nums;letter-spacing:.06em}
+    #flight-status::first-letter{color:#ff735d}
+    #quake-console a[download]{color:#ffe2ac;cursor:pointer;align-self:center}
+    #fps{position:absolute;top:max(10px,env(safe-area-inset-top));right:max(10px,env(safe-area-inset-right));padding:.2rem .45rem;background:#101912db;color:#eee4ca;font:12px ui-monospace,monospace;font-variant-numeric:tabular-nums;pointer-events:none}
+    #touch{position:fixed;bottom:max(14px,env(safe-area-inset-bottom));left:max(14px,env(safe-area-inset-left));right:max(14px,env(safe-area-inset-right));display:none;justify-content:space-between;pointer-events:none;gap:8px;align-items:end}
+    #touch button{pointer-events:auto;min-width:46px;touch-action:none;background:#102017bb;padding:.5rem}
+    #touch .pad{display:grid;grid-template-columns:repeat(3,46px);gap:4px}#touch .cast{align-self:end;min-width:70px}
+    #touch .tools{display:flex;flex-direction:column;gap:6px}#look-hint{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);color:#eee4ca8c;font-size:12px;pointer-events:none;display:none}
+    @media(pointer:coarse){#touch{display:flex}#hint{display:none}.panel{padding:18px}#menu{padding:.4rem .8rem;bottom:110px}}
+    @media(pointer:coarse){#look-hint{display:block}}
+    @media(pointer:coarse){#menu{right:50%;transform:translateX(50%);bottom:max(14px,env(safe-area-inset-bottom))}#look-hint{bottom:74px}}
+    #touch[data-menu=spells] .pad,#touch[data-menu=spells] .cast,#touch[data-menu=spells] #touch-map{display:none}
+    #touch[data-menu=spells] .tools{position:fixed;bottom:140px;right:14px;flex-direction:row}
+    body[data-game-menu=spells] #menu,body[data-game-menu=spells] #look-hint{display:none}
+    @media(max-height:500px){.panel{padding:14px}#controls{display:none}h1{font-size:25px}h2{margin:.2rem 0 .4rem}#message{margin:.4rem 0 .6rem}#touch .tools{flex-direction:row}#menu{bottom:126px}}
+    body[data-living-hud] #fps {top:auto;bottom:20px;right:78px;border-radius:10px}
+    body[data-living-hud] #menu {
+      bottom:18px;right:18px;min-height:40px;width:40px;height:40px;border-radius:50%;padding:0;
+      font-size:0;border:1px solid #d6ae68;color:#fce3a9;background:#121822ad;box-shadow:0 1px 5px #060b14a6,inset 0 0 0 3px #0f131a,inset 0 0 0 4px #b6925b7a
+    }
+    body[data-living-hud] #menu:before {content:'';display:inline-block;width:5px;height:13px;border-inline:3px solid}
+    body[data-living-hud] #menu:hover {background:#353238}
+    body[data-living-hud] :is(#flight-tip,#hint,#look-hint){
+      left:50%;transform:translateX(-50%);width:max-content;max-width:80vw;right:auto;bottom:24px;
+      margin:0;padding:9px 24px;pointer-events:none;text-align:center;text-wrap:balance;
+      font:500 clamp(14px,1.85vh,19px)/1.36 Georgia,"Liberation Serif",serif;letter-spacing:.012em;
+      color:#fff0c9;text-shadow:0 1px 2px #000;background:linear-gradient(#20313df2,#0b141ef0);
+      border:1px solid #c19d60;box-shadow:0 0 0 2px #0a1019b0,inset 0 0 0 3px #15222c,0 4px 16px #050a1466;
+      clip-path:polygon(9px 0,calc(100% - 9px) 0,100% 9px,100% calc(100% - 9px),calc(100% - 9px) 100%,9px 100%,0 calc(100% - 9px),0 9px)
+    }
+    body[data-living-hud] #flight-tip {animation:flight-fade 6.4s both}
+    @keyframes flight-fade{0%,100%{opacity:0}8%,72%{opacity:1}}
+    body[data-living-hud][data-standings] #hint,
+    body[data-living-hud] #hint:empty,
+    body[data-living-hud]:is([data-map-open],[data-game-menu=spells]) :is(#flight-tip,#look-hint),
+    body[data-living-hud][data-game-menu=flight]:not([data-map-open]) #hint.controls {display:none}
+    body[data-living-hud][data-map-open] #hint {
+      left:calc(50% + min(30.15625vw,40.20833dvh));max-width:calc(100vw - min(60.3125vw,80.41667dvh) - 32px);
+      bottom:9%;font-size:clamp(13px,1.8vh,18px)
+    }
+    body[data-living-hud][data-game-menu=spells] #hint{bottom:26%;font-size:clamp(13px,1.7vh,18px)}
+    @media(pointer:coarse){body[data-living-hud] #menu{right:50%}body[data-living-hud] #flight-tip{display:none}}
+  </style>
+</head>
+<body data-native-mode="pending">
+  <main id="stage" aria-label="Original Magic Carpet II game">
+    <div id="game-surface">
+      <canvas id="original" tabindex="0" aria-label="Level 1 game view"></canvas>
+      <span id="spell-cursor" aria-hidden="true" hidden></span>
+    </div>
+    <p id="flight-tip" hidden></p>
+    <canvas id="native-menu" width="640" height="480" tabindex="0" aria-label="Magic Carpet II menu"></canvas>
+    <div id="boot-overlay" role="status" aria-live="polite">
+      <div class="boot-card">
+        <div class="boot-eyebrow">OpenCarpet2</div>
+        <h2 id="boot-title">Magic Carpet II</h2>
+        <p id="boot-status">Connecting to game server…</p>
+        <div class="boot-bar"><span id="boot-fill"></span></div>
+        <p id="boot-meta">Preparing assets…</p>
+      </div>
+    </div>
+    <template id="legacy-stage">
+    <audio id="title-audio" preload="none" loop hidden></audio>
+    <span id="fps" hidden></span>
+    <section id="curtain" aria-label="Game controls">
+      <img id="title-illustration" alt="" loading="lazy">
+      <canvas id="og-startup-canvas" width="640" height="480" aria-label="Magic Carpet II main menu"></canvas>
+      <div class="panel">
+        <h1>Magic Carpet II</h1><h2>Browser campaign</h2>
+        <p id="message" role="status">Connecting to the game…</p>
+        <section id="campaign" aria-label="Campaign" hidden>
+          <section id="campaign-atlas" aria-label="Illustrated campaign map" hidden>
+            <div id="campaign-plate">
+              <img id="campaign-illustration" alt="Illustrated map of the Netherworlds" loading="lazy">
+              <div id="campaign-portals"></div>
+            </div>
+            <div aria-live="polite">
+              <h3 id="campaign-mission-title"></h3>
+              <p id="campaign-briefing"></p>
+            </div>
+          </section>
+          <dl id="campaign-stats" hidden></dl>
+          <label id="campaign-picker" hidden>Mission <select id="campaign-level"></select></label>
+          <div class="actions">
+            <button id="campaign-continue" hidden>Continue</button>
+            <button id="campaign-enter" hidden>Enter mission</button>
+            <button id="campaign-unlock-all" hidden>Unlock all 30 levels</button>
+            <button id="campaign-intro" hidden>Play intro</button>
+            <button id="campaign-title" hidden>Main menu</button>
+            <button id="title-music" hidden>Play menu music</button>
+          </div>
+        </section>
+        <div class="actions">
+          <button id="play" disabled>Play Level 1</button>
+          <button id="pause" hidden>Resume</button>
+          <button id="save" hidden>Save</button>
+          <button id="load" hidden>Load saved game</button>
+          <button id="slots" hidden>Save / Load slots…</button>
+          <button id="reset" hidden>Restart level</button>
+          <button id="speech" hidden disabled>Speech unavailable</button>
+          <button id="settings" hidden>Settings</button>
+          <button id="abandon" hidden>Abandon mission…</button>
+          <button id="visual-mode">Switch to Living World</button>
+          <button id="menu-style" hidden>Launcher Menu</button>
+          <button id="fullscreen">Fullscreen</button>
+          <button id="retry" hidden>Retry connection</button>
+        </div>
+        <p id="controls"><span id="flight-keys">W / S speed · A / D strafe · Mouse or arrows steer</span><br><span id="cast-keys">Space to cast</span><br>Hold Ctrl for spells · Click to assign a hand · Shift-click to mark<br>In flight, Shift-click next marked spell · Alt-click previous<br>Map key (default Enter), Tab or both mouse buttons for map · Hold Alt on map for player info<br>O objective · Backspace brake · Esc / P pause · F1–F4 help/assist/speed/speech · F5/F6 audio · F7 brightness · F8 names · Shift+F1–F7 graphics · -/= view size · F9 quick load</p>
+      </div>
+    </section>
+    <section id="save-loading" role="status" hidden>
+      <div class="panel">
+        <span id="save-loading-spinner" aria-hidden="true"></span>
+        <strong>Loading saved game…</strong>
+        <p>Restoring progress can take a few minutes.</p>
+      </div>
+    </section>
+    <dialog id="settings-dialog" class="panel" aria-labelledby="settings-title">
+      <h2 id="settings-title">Settings</h2>
+      <form id="settings-form">
+        <label>Player name <input name="player_name" type="text" required maxlength="12"></label>
+        <label>Sound effects <input name="sound_enabled" type="checkbox"></label>
+        <label>Sound volume <input name="sound_volume" type="range" min="0" max="127"></label>
+        <label>Music <input name="music_enabled" type="checkbox"></label>
+        <label>Music volume <input name="music_volume" type="range" min="0" max="127"></label>
+        <label>Objective speech <input name="speech_enabled" type="checkbox"></label>
+        <label>Help hints <input name="show_help" type="checkbox"></label>
+        <label>Flight assistance <input name="flight_assistance" type="checkbox"></label>
+        <label>Invert mouse Y <input name="invert_mouse" type="checkbox"></label>
+        <label>Mouse sensitivity <input name="mouse_sensitivity" type="range" min="10" max="400"></label>
+        <details id="settings-keys">
+          <summary>Key bindings</summary>
+          <div id="settings-keys-list"></div>
+          <div class="actions"><button type="button" id="settings-keys-reset">Reset default keys</button></div>
+        </details>
+        <p id="settings-error" role="status" hidden></p>
+        <div class="actions">
+          <button type="button" id="settings-cancel">Cancel</button>
+          <button type="submit" id="settings-save">Save settings</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="slots-dialog" class="panel" aria-labelledby="slots-title">
+      <h2 id="slots-title">Save / Load Slots</h2>
+      <div id="slots-list"></div>
+      <p id="slots-error" role="status" hidden></p>
+      <div class="actions">
+        <button type="button" id="slots-close">Close</button>
+      </div>
+    </dialog>
+    <section id="abandon-dialog" role="dialog" aria-modal="true" aria-labelledby="abandon-title" hidden>
+      <div class="panel"><h2 id="abandon-title">Abandon this mission?</h2>
+        <p id="abandon-description">Your progress in this mission will be lost.</p>
+        <div class="actions"><button id="abandon-cancel">Continue mission</button><button id="abandon-confirm">Abandon mission</button></div>
+      </div>
+    </section>
+    </template>
+  </main>
+  <template id="legacy-page">
+  <button id="menu" hidden aria-label="Pause game">Pause</button>
+  <p id="hint" hidden>Click the view for mouse steering · Esc or P pauses</p>
+  <nav id="touch" aria-label="Touch flight controls" hidden>
+    <div class="pad">
+      <span></span><button data-key="TouchForward" aria-label="Accelerate">▲</button><span></span>
+      <button data-key="TouchTurnLeft" aria-label="Turn left">◀</button><button data-key="TouchBackward" aria-label="Slow down">▼</button><button data-key="TouchTurnRight" aria-label="Turn right">▶</button>
+    </div>
+    <div class="tools"><button id="touch-map" aria-label="Toggle map">Map</button><button id="touch-hand" hidden>Left hand</button><button id="touch-spells" aria-label="Toggle spells">Spells</button><button class="cast" data-cast="selected">Cast</button></div>
+  </nav>
+  <span id="look-hint" hidden>Drag the view to steer</span>
+  </template>
+  <script type="module" src="/src/original.ts"></script>
+</body>
+</html>

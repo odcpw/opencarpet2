@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#0d1b22">
+  <title>The Five Gates · CarpetEngine</title>
+  <link rel="icon" href="data:,">
+</head>
+<body>
+  <header><a href="./" id="home">✦ &nbsp; CarpetEngine</a><span id="history"></span></header>
+  <main>
+    <section class="brief">
+      <span class="kicker">A flying carpet adventure</span><h1>The Five Gates</h1>
+      <p id="location"></p><h2 id="title"></h2><p id="note"></p>
+      <form id="modes">
+        <fieldset><legend>Flight</legend>
+          <label><input type="radio" name="mode" value="solo" checked>Solo</label>
+          <label class="network" hidden><input name="mode" type="radio" value="coop">Co-op</label>
+          <label class="network" hidden><input name="mode" type="radio" value="pvp">PvP</label>
+        </fieldset>
+        <label id="name-row" hidden>Pilot name <input id="pilot" autocomplete="nickname" maxlength="20" placeholder="Your name"></label>
+        <button class="gold" id="play">Take flight</button>
+        <a id="friends" hidden>Play with friends ↗</a>
+      </form>
+      <section id="party" hidden>
+        <p id="seats"></p><ol id="roster"></ol>
+        <button id="copy">Copy invite</button> <button id="ready">Ready up</button>
+        <button id="launch" class="gold" disabled>Launch flight</button>
+        <a href="gates.html?friends=1">Leave room</a>
+      </section>
+      <p role="status" id="status"></p>
+    </section>
+    <section class="chart" aria-label="Island chart">
+      <canvas width="768" height="768" id="atlas"></canvas>
+      <span class="north" aria-hidden="true">N<br>✦</span>
+      <span class="legend" id="legend">◆ &nbsp; Launch terrace &nbsp; · &nbsp; ◇ &nbsp; First gate</span>
+    </section>
+    <nav aria-label="Choose an island" id="routes"></nav>
+    <footer><span><b>W / S</b> Speed</span><span><b>A / D</b> Strafe</span><span><b>Mouse or arrows</b> Steer</span><span><b>1–8</b> Spell</span><span><b>Click or Space</b> Cast</span><span><b>3</b> Castle</span></footer>
+  </main>
+  <script type="module" src="./src/gates-menu.ts"></script>
+</body>
+</html>

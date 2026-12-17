@@ -1,0 +1,8 @@
+#quake-console { position: fixed; inset: 0 0 auto; z-index: 20; padding: 1rem; min-height: min(320px, 95vh); background: #16120ff7; color: #e6cf94; border-bottom: 2px solid #b89b5e; text-align: left; font: 14px ui-monospace, monospace; }
+#quake-console[hidden] { display: none; }
+#quake-console button { color: #e6cf94; background: #393024; border: 1px solid #756144; padding: .3em .6em; }
+.qc-log { height: 120px; overflow: auto; }
+.qc-error { color: #ffb29a; }
+.qc-prompt { display: flex; gap: .5em; }
+.qc-prompt input { width: 100%; font: inherit; color: inherit; background: #2c211a; border: 1px solid #756144; }
+#authored-spells { position: fixed; inset: auto 2rem 2rem auto; padding: .75rem 1rem; background: #16120f; color: #e6cf94; border: 1px solid #b89b5e; text-align: left; }

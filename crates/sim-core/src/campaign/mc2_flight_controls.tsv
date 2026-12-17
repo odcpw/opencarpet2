@@ -1,0 +1,9 @@
+# control	value
+speed_step	16
+reverse_limit	-80
+forward_limit	80
+recoil_step	-4
+strafe_step	16
+strafe_minimum	-80
+strafe_maximum	80
+strafe_decay_step	-4

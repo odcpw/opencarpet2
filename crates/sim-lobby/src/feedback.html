@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Playtest Feedback Dashboard</title>
+  <style>
+    :root{color-scheme:dark}
+    *{box-sizing:border-box}
+    body{margin:0;background:radial-gradient(ellipse at top,#423426,#151411 55%);color:#efe3c4;font:15px/1.55 system-ui,sans-serif}
+    main{max-width:1050px;margin:auto;padding:32px 20px}
+    a{color:#e2b86a}
+    h1,h2{font-family:Georgia,serif;font-weight:500}
+    h1{font-size:clamp(32px,5vw,50px);margin:.3em 0}
+    .grid{display:grid;grid-template-columns:1fr 350px;gap:24px}
+    article,form{background:#26221ddd;border:1px solid #65543b;border-radius:8px;padding:20px;margin-bottom:14px;box-shadow:0 10px 28px #0004}
+    article h3{margin:8px 0}
+    p{white-space:pre-wrap;overflow-wrap:anywhere}
+    small,summary{color:#bfb08f}
+    .badge{color:#ecc777;border:1px solid #8e7142;border-radius:20px;padding:3px 9px;font-size:12px}
+    label{display:block;margin:12px 0 4px;color:#d7c7a1}
+    input,select,textarea{width:100%;background:#151411;color:#f1e4c9;border:1px solid #70604a;border-radius:4px;padding:10px;font:inherit}
+    textarea{min-height:120px;resize:vertical}
+    button{background:#d9ae62;color:#21180e;border:0;border-radius:4px;padding:11px 16px;margin-top:14px;font-weight:700;cursor:pointer}
+    button.secondary{background:#4f4335;color:#efe3c4;padding:6px 11px;margin-top:6px;font-size:13px}
+    pre{overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#171511;padding:10px}
+    #status{color:#e5bd73}
+    .shot-box{margin-top:10px;padding:10px;border:1px dashed #70604a;border-radius:6px;background:#191612}
+    .shot-box input[type=file]{padding:6px;font-size:13px}
+    .shot-preview{display:block;max-width:100%;max-height:180px;object-fit:contain;margin-top:8px;border:1px solid #70604a;border-radius:4px;background:#0d0c0a}
+    .shot-preview[hidden],.shot-clear[hidden]{display:none}
+    .shot-meta{display:block;margin-top:6px;font-size:12px;color:#bfb08f}
+    .report-shot{display:block;margin:10px 0}
+    .report-shot img{display:block;max-width:100%;max-height:240px;object-fit:contain;border:1px solid #65543b;border-radius:4px;background:#0d0c0a}
+    @media(max-width:720px){.grid{grid-template-columns:1fr}form{grid-row:1}}
+  </style>
+</head>
+<body>
+  <main>
+    <a href="/">← Playtest Hub</a>
+    <h1>Playtest Feedback Dashboard</h1>
+    <p>Notes from the realm, newest first.</p>
+    <div class="grid">
+      <section id="reports" aria-live="polite">Loading reports…</section>
+      <form id="form">
+        <h2>Submit New Feedback</h2>
+        <label for="author">Author</label>
+        <input id="author" maxlength="100">
+        <label for="category">Category</label>
+        <select id="category">
+          <option>Bug</option>
+          <option>Visual / Art</option>
+          <option>Controls / Feel</option>
+          <option>AI / Wingman</option>
+          <option>Multiplayer</option>
+          <option>Idea</option>
+        </select>
+        <label for="title">Short title</label>
+        <input id="title" maxlength="200" required>
+        <label for="description">Details</label>
+        <textarea id="description" maxlength="16000" required></textarea>
+        <label for="screenshot">Screenshot (optional · or paste with Ctrl+V)</label>
+        <div class="shot-box">
+          <input id="screenshot" type="file" accept="image/*">
+          <img id="shot-preview" class="shot-preview" alt="Screenshot preview" hidden>
+          <small id="shot-meta" class="shot-meta">No screenshot attached.</small>
+          <button type="button" id="shot-clear" class="secondary shot-clear" hidden>Remove screenshot</button>
+        </div>
+        <button type="submit">Submit feedback</button>
+        <p id="status" role="status"></p>
+      </form>
+    </div>
+  </main>
+  <script>
+    const byId = id => document.getElementById(id);
+    try { byId('author').value = localStorage.getItem('playtest-feedback-author') || ''; } catch {}
+    let screenshotDataUrl = null;
+
+    function formatKb(dataUrl) {
+      const idx = dataUrl.indexOf(',');
+      const bytes = idx >= 0 ? Math.floor((dataUrl.length - idx - 1) * 3 / 4) : 0;
+      return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+    }
+
+    function setScreenshot(dataUrl, label) {
+      screenshotDataUrl = dataUrl;
+      const preview = byId('shot-preview');
+      const meta = byId('shot-meta');
+      const clearBtn = byId('shot-clear');
+      if (dataUrl) {
+        preview.src = dataUrl;
+        preview.hidden = false;
+        clearBtn.hidden = false;
+        meta.textContent = `${label} · ${formatKb(dataUrl)}`;
+      } else {
+        preview.removeAttribute('src');
+        preview.hidden = true;
+        clearBtn.hidden = true;
+        meta.textContent = 'No screenshot attached.';
+        byId('screenshot').value = '';
+      }
+    }
+
+    async function imageBlobToDataUrl(blob) {
+      const maxWidth = 1280;
+      const quality = 0.82;
+      try {
+        const bitmap = await createImageBitmap(blob);
+        try {
+          const scale = bitmap.width > maxWidth ? maxWidth / bitmap.width : 1;
+          const w = Math.max(1, Math.round(bitmap.width * scale));
+          const h = Math.max(1, Math.round(bitmap.height * scale));
+          const c = document.createElement('canvas');
+          c.width = w;
+          c.height = h;
+          const ctx = c.getContext('2d');
+          if (!ctx) return null;
+          ctx.fillStyle = '#000';
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(bitmap, 0, 0, w, h);
+          const url = c.toDataURL('image/jpeg', quality);
+          return url.startsWith('data:image/') ? url : null;
+        } finally {
+          bitmap.close();
+        }
+      } catch {
+        if ((blob.type === 'image/jpeg' || blob.type === 'image/png') && blob.size <= 2500000) {
+          return await new Promise(resolve => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+            reader.onerror = () => resolve(null);
+            reader.readAsDataURL(blob);
+          });
+        }
+        return null;
+      }
+    }
+
+    async function attachFile(file, sourceLabel) {
+      if (!file) return;
+      byId('shot-meta').textContent = 'Processing screenshot…';
+      const dataUrl = await imageBlobToDataUrl(file);
+      if (!dataUrl) {
+        byId('shot-meta').textContent = 'Could not read image (use JPEG or PNG).';
+        return;
+      }
+      setScreenshot(dataUrl, sourceLabel);
+    }
+
+    byId('screenshot').addEventListener('change', e => {
+      const file = e.target.files && e.target.files[0];
+      if (file) void attachFile(file, file.name || 'Attached image');
+    });
+    byId('shot-clear').addEventListener('click', () => setScreenshot(null, ''));
+    window.addEventListener('paste', e => {
+      const items = e.clipboardData && e.clipboardData.items;
+      if (!items) return;
+      for (const item of items) {
+        if (item.type && item.type.startsWith('image/')) {
+          const file = item.getAsFile();
+          if (file) {
+            e.preventDefault();
+            void attachFile(file, 'Pasted screenshot');
+            break;
+          }
+        }
+      }
+    });
+
+    async function refresh() {
+      const root = byId('reports');
+      try {
+        const response = await fetch('/api/feedback');
+        if (!response.ok) throw Error('Unable to load feedback');
+        const reports = await response.json();
+        root.replaceChildren();
+        if (!reports.length) root.textContent = 'No feedback yet.';
+        for (const r of reports) {
+          const article = document.createElement('article');
+          const badge = document.createElement('span');
+          const title = document.createElement('h3');
+          const meta = document.createElement('small');
+          const description = document.createElement('p');
+          const details = document.createElement('details');
+          const summary = document.createElement('summary');
+          const pre = document.createElement('pre');
+          badge.className = 'badge';
+          badge.textContent = r.category || 'Bug';
+          title.textContent = r.title;
+          meta.textContent = `${r.id} · ${r.author || 'player'} · ${new Date(r.timestamp_unix * 1000).toLocaleString()}`;
+          description.textContent = r.description;
+          summary.textContent = 'Captured context';
+          pre.textContent = JSON.stringify(r.context, null, 2);
+          details.append(summary, pre);
+          article.append(badge, title, meta, description);
+          if (typeof r.screenshot_file === 'string' && /^fb-\d+\.(jpg|png)$/.test(r.screenshot_file)) {
+            const link = document.createElement('a');
+            const img = document.createElement('img');
+            const url = `/api/feedback/screenshots/${r.screenshot_file}`;
+            link.className = 'report-shot';
+            link.href = url;
+            link.target = '_blank';
+            link.rel = 'noopener';
+            img.src = url;
+            img.alt = `Screenshot for ${r.id}`;
+            img.loading = 'lazy';
+            link.append(img);
+            article.append(link);
+          }
+          article.append(details);
+          root.append(article);
+        }
+      } catch (e) {
+        root.textContent = e.message;
+      }
+    }
+
+    byId('form').onsubmit = async e => {
+      e.preventDefault();
+      const status = byId('status');
+      const button = e.target.querySelector('button[type="submit"]');
+      button.disabled = true;
+      status.textContent = 'Saving…';
+      try {
+        const author = byId('author').value.trim();
+        try { localStorage.setItem('playtest-feedback-author', author); } catch {}
+        const payload = {
+          author,
+          category: byId('category').value,
+          title: byId('title').value,
+          description: byId('description').value,
+          context: { source: 'dashboard' },
+        };
+        if (screenshotDataUrl) payload.screenshot_data_url = screenshotDataUrl;
+        const response = await fetch('/api/feedback', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const result = await response.json();
+        if (!response.ok) throw Error(result.error || 'Could not save');
+        status.textContent = `Saved as ${result.id}${result.github_queued ? ' & queued for GitHub!' : '!'}`;
+        byId('title').value = '';
+        byId('description').value = '';
+        setScreenshot(null, '');
+        await refresh();
+      } catch (err) {
+        status.textContent = err.message;
+      } finally {
+        button.disabled = false;
+      }
+    };
+    refresh();
+  </script>
+</body>
+</html>

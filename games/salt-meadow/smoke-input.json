@@ -1,0 +1,75 @@
+{
+  "schema": "flying-carpet-smoke-input/v1",
+  "steps": [
+    {
+      "command": {
+        "longitudinal": "accelerate"
+      },
+      "expect": [
+        {
+          "pointer": "/value/tick",
+          "equals": 1
+        },
+        {
+          "pointer": "/value/remaining_goats",
+          "equals": 1
+        },
+        {
+          "pointer": "/value/mana",
+          "equals": 650
+        },
+        {
+          "pointer": "/value/completed",
+          "equals": false
+        }
+      ]
+    },
+    {
+      "command": {
+        "cast_left": true
+      },
+      "repeat": 3,
+      "expect": [
+        {
+          "pointer": "/value/tick",
+          "equals": 4
+        },
+        {
+          "pointer": "/value/remaining_goats",
+          "equals": 0
+        },
+        {
+          "pointer": "/value/mana",
+          "equals": 550
+        },
+        {
+          "pointer": "/value/completed",
+          "equals": true
+        }
+      ],
+      "accept_completion": true
+    },
+    {
+      "start_mission": "level.cloudwell",
+      "command": {
+        "longitudinal": "accelerate"
+      },
+      "repeat": 22,
+      "expect": [
+        {
+          "pointer": "/value/tick",
+          "equals": 22
+        },
+        {
+          "pointer": "/value/mana",
+          "equals": 650
+        },
+        {
+          "pointer": "/value/completed",
+          "equals": true
+        }
+      ],
+      "accept_completion": true
+    }
+  ]
+}

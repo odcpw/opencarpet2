@@ -1,0 +1,19 @@
+{
+  "schema": "flying-carpet-game-manifest/v1",
+  "game_id": "game.sample_authored_demo",
+  "window_title": "Salt Meadow",
+  "description": "An authored flight across Salt Meadow and Cloudwell.",
+  "kind_badge": "Authored",
+  "default_pack": "classic",
+  "packages": [
+    {
+      "package_dir": ".generated/salt_meadow"
+    },
+    {
+      "package_dir": ".generated/cloudwell"
+    }
+  ],
+  "frontend": { "menu_cache_dir": "menu" },
+  "save_namespace": "salt-meadow",
+  "smoke_replay": "smoke-input.json"
+}

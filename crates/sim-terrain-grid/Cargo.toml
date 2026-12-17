@@ -1,0 +1,18 @@
+[package]
+name = "sim-terrain-grid"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+sim-render-camera = { path = "../sim-render-camera" }
+sim-terrain-presentation = { path = "../sim-terrain-presentation" }
+
+[build-dependencies]
+# Preserve the dependency graph recorded in the existing lockfiles.
+sha2 = "=0.10.9"

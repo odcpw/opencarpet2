@@ -1,0 +1,62 @@
+{
+  "schema": "sky-citadel-run/v1",
+  "procedural_world": {
+    "seed": 42,
+    "biome": "archipelago",
+    "grid_size": 256,
+    "island_count": 9,
+    "sea_level": 40,
+    "poi_count": 10,
+    "voxel_forts": true
+  },
+  "coop": {
+    "enabled": true,
+    "player_count": 2,
+    "team_id": 0,
+    "friendly_fire": "off",
+    "castle_sharing": "shared_treasury",
+    "revive_policy": {
+      "allied_castle_revive": true,
+      "revive_mana_cost_pct": 25,
+      "downed_heal_radius": 1024
+    },
+    "difficulty_scaling": {}
+  },
+  "spell_combinators": [
+    {
+      "id": "fire_tornado",
+      "inputs": ["fire_wall", "whirlwind"],
+      "cooldown_ticks": 90,
+      "radius_multiplier_milli": 1500,
+      "damage_multiplier_milli": 1750
+    },
+    {
+      "id": "shatter_nova",
+      "inputs": ["freeze", "meteor"],
+      "cooldown_ticks": 120,
+      "radius_multiplier_milli": 1600,
+      "damage_multiplier_milli": 2000
+    }
+  ],
+  "meta_progression": {
+    "citadel_upgrades": {},
+    "unlocked_spells": ["fire_wall", "whirlwind"],
+    "unlocked_combinators": [],
+    "drafted_relics": [],
+    "completed_runs": 0,
+    "essence": 0,
+    "essence_earned": 0,
+    "essence_spent": 0
+  },
+  "visual_profile": {
+    "resolution_hint": [640, 400],
+    "reflections": true,
+    "dynamic_lighting": true,
+    "voxels_enabled": true,
+    "sky_mode": "enhanced"
+  },
+  "ai": {
+    "wingman": {"personality": "coop_wingman", "skill": "sorcerer", "order": "escort"},
+    "rival": {"personality": "aggressive_duelist", "skill": "sorcerer"}
+  }
+}
