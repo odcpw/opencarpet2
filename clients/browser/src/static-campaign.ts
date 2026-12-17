@@ -69,8 +69,18 @@ export function playOpening(clip: 'intro' | 'cut1', startPlayer?: () => void, st
   document.getElementById('opening-poster')?.remove();
   return new Promise(resolve => {
     let timer = 0;
+    // A direct link or reload may have no user gesture. Stay on the card
+    // until Play instead of muting every scene that reuses this element.
+    const play = document.createElement('button');
+    play.id = 'opening-play';
+    play.textContent = '▶  Play';
+    play.style.cssText = 'position:fixed;z-index:2147483647;bottom:max(3dvh,env(safe-area-inset-bottom));' +
+      'left:50%;transform:translateX(-50%);color:#ffe4a5;background:#091b22;border:1px solid #b89250;' +
+      'padding:.65rem 2rem;letter-spacing:.08em';
+    const hidePlay = () => { play.remove(); video.style.height = '100%'; };
     const next = () => {
       window.clearTimeout(timer);
+      hidePlay();
       titleRequest?.abort();
       const scene = scenes.shift();
       meter?.hide();
@@ -102,18 +112,28 @@ export function playOpening(clip: 'intro' | 'cut1', startPlayer?: () => void, st
       };
       video.onerror = failed;
       video.src = scene === 'intro2' && titleURL ? titleURL : demoRoot + '/' + scene + '.' + format;
-      void video.play().catch(error => {
-        if (!video.isConnected || video.dataset.scene !== scene || error.name === 'AbortError') return;
-        if (error.name !== 'NotAllowedError') { failed(); return; }
-        video.muted = true;
-        void video.play().catch(failed);
-      });
+      const start = () => {
+        hidePlay();
+        void video.play().catch(error => {
+          if (!video.isConnected || video.dataset.scene !== scene || error.name === 'AbortError') return;
+          if (error.name !== 'NotAllowedError') { failed(); return; }
+          meter?.hide();
+          video.style.height = 'calc(100% - 80px - env(safe-area-inset-bottom))';
+          document.body.append(play);
+          play.focus({preventScroll: true});
+        });
+      };
+      play.onclick = start;
+      start();
     };
-    const skip = () => { video.muted = false; next(); };
+    const skip = () => { if (play.isConnected) play.click(); else next(); };
     const key = (event: KeyboardEvent) => {
       if (['Escape', 'Space', 'Enter', 'NumpadEnter'].includes(event.code)) {
         event.stopImmediatePropagation(); event.preventDefault();
-        if (!event.repeat) skip();
+        if (!event.repeat) {
+          if (event.code === 'Escape') next();
+          else skip();
+        }
       }
     };
     window.addEventListener('keydown', key, true);
