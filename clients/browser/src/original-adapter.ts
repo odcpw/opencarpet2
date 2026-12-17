@@ -265,7 +265,10 @@ export function sourceMenuKeys(held: ReadonlySet<string>, bindings: readonly (st
   const down = (slot: number, fallback: string) => held.has(bindings[slot] ?? fallback);
   const previous = held.has('AltLeft') || down(9, 'AltLeft');
   return {
-    spells: down(5, 'ControlLeft'),
+    // The default Ctrl shortcut works on either side of the keyboard.
+    // An explicit remap, including a separate right Ctrl action, wins.
+    spells: down(5, 'ControlLeft') || ((bindings[5] ?? 'ControlLeft') === 'ControlLeft' &&
+      held.has('ControlRight') && !bindings.includes('ControlRight')),
     information: previous || down(6, 'AltLeft'),
     mark: held.has('ShiftLeft') || down(7, 'ShiftRight'),
     next: held.has('ShiftLeft') || down(8, 'ShiftRight'),

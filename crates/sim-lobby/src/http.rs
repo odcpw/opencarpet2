@@ -958,6 +958,9 @@ pub(crate) fn serve(mut stream: TcpStream, shared: &Arc<Shared>) -> io::Result<(
                 }),
             )
         }
+        ("OPTIONS", "/api/rooms") if shared.config.mc2_demo => {
+            respond(&mut stream, "204 No Content", "text/plain", b"")
+        }
         ("GET", "/api/rooms") => reply_json(&mut stream, "200 OK", &json!(rooms.list())),
         ("POST", "/api/rooms") => match serde_json::from_slice::<CreateRoom>(&body) {
             Ok(c) if shared.config.mc2_demo && !c.is_demo_map() => reply_json(

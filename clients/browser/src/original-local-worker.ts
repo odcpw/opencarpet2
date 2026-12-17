@@ -1,5 +1,6 @@
 /// <reference lib="webworker" />
 
+import { CampaignProfile } from './campaign-profile';
 import { OriginalLocalRuntime, type LocalReply } from './original-local-runtime';
 import { OriginalWasi, type MissionInputs } from './original-wasi';
 import { installedFiles, type OwnerFiles } from './owner-campaign';
@@ -25,6 +26,12 @@ async function textures(base: string) {
 }
 
 let downloads: CampaignDownloads | undefined;
+let profile: CampaignProfile | undefined;
+function sessionOnly(error: unknown) {
+  console.warn('Campaign storage unavailable', error);
+  scope.postMessage({ storageUnavailable: true });
+  profile = undefined;
+}
 
 async function open(base?: string, filesFromDisc?: OwnerFiles): Promise<OriginalLocalRuntime> {
   if (typeof WebAssembly !== 'object' || typeof WebAssembly.compileStreaming !== 'function')
@@ -45,13 +52,15 @@ async function open(base?: string, filesFromDisc?: OwnerFiles): Promise<Original
       : get(root + 'sim_capi.wasm').then(response => WebAssembly.compileStreaming(response)),
     base ? new Map<number, number>() : textures(root),
     menuFile,
+    base ? CampaignProfile.open(!!filesFromDisc).catch(sessionOnly) : undefined,
   ]);
   // Once the menu has arrived, use the rest of compilation and the time
   // spent in the frontend to warm the first island. A portal retries failures.
   void menuFile?.then(() => downloads?.warm()).catch(() => {});
-  const [inputs, files, module, atlas, menu] = await bootstrap;
+  const [inputs, files, module, atlas, menu, stored] = await bootstrap;
   const core = await OriginalWasi.open(module, files);
-  if (menu) core.mountMenu(menu, filesFromDisc?.catalog.art);
+  profile = stored || undefined;
+  if (menu) core.mountMenu(menu, profile?.directory, inputs.media, filesFromDisc?.catalog.art);
   return new OriginalLocalRuntime(core, inputs, atlas, !!filesFromDisc?.speech);
 }
 
@@ -59,15 +68,28 @@ const scope = self as unknown as DedicatedWorkerGlobalScope;
 let runtime: Promise<OriginalLocalRuntime> | undefined;
 let tail = Promise.resolve();
 let owner: OwnerFiles | undefined;
-scope.onmessage = ({ data }: MessageEvent<Request>) => {
+function deliver(id: number, reply: LocalReply) {
+  scope.postMessage({ id, ...reply }, reply.body instanceof ArrayBuffer ? [reply.body] : []);
+}
+scope.onmessage = ({ data }: MessageEvent<Request | {control: Record<string, unknown>} | { input: Record<string, unknown>; sequence: number }>) => {
+  if ('control' in data) {
+    tail = tail.then(async () => (await runtime)?.submitControl(data.control));
+    return;
+  }
+  if ('input' in data) {
+    // These messages share the worker's ordered queue with pause/reset.
+    // Acknowledgment comes from the Rust turn that consumes this sample.
+    tail = tail.then(async () => (await runtime)?.submitInput(data.input, data.sequence));
+    return;
+  }
   owner ??= data.owner;
   if (!runtime && data.base && data.plan)
     downloads = new CampaignDownloads(data.plan, owner, progress => scope.postMessage({ progress }));
   runtime ??= open(data.base, owner);
   tail = tail.then(async () => {
     const engine = await runtime!;
-    if (data.base && data.path === '/control' && data.body)
-      await engine.prepare(data.body, async index => {
+    if (data.base && data.body && (data.path === '/control' || data.path === '/frontend' && engine.pendingRestore))
+      await engine.prepare(data.path, data.body, async index => {
         const adapt = owner && index > 5 ? owner : undefined;
         const shared = adapt ? adapt.catalog.bindings[index - 1]! : index;
         if (!downloads) throw new Error('Missing campaign download plan');
@@ -76,11 +98,17 @@ scope.onmessage = ({ data }: MessageEvent<Request>) => {
           level.files.map(([, bytes]) => bytes));
         return [level.bytes, level.textures, shared, level.changes];
       });
-    return engine.request(data.path, data.body);
+    const reply = engine.request(data.path, data.body);
+    if (reply.headers?.['X-Scene-Pending'] && data.path.includes('&wait=1') &&
+        engine.waitForFrame(() => deliver(data.id, engine.request(data.path)))) return;
+    if (profile && (data.path === '/frontend' || data.path === '/control')) {
+      await profile.flush()?.catch(sessionOnly);
+    }
+    return reply;
   }).catch((error: unknown): LocalReply => ({
     status: 500, body: JSON.stringify({ error: error instanceof Error ? error.message : String(error) }),
     headers: { 'Content-Type': 'application/json' },
   })).then(reply => {
-    scope.postMessage({ id: data.id, ...reply }, reply.body instanceof ArrayBuffer ? [reply.body] : []);
+    if (reply) deliver(data.id, reply);
   });
 };

@@ -13,7 +13,7 @@ export class LocalFrontend {
 
   constructor(private core: OriginalWasi, inputs: MissionInputs) {
     const config = encoder.encode(JSON.stringify({
-      generated: '/', menu: '/menu', profile: '/profile', packages: inputs.packages,
+      generated: '/', menu: '/menu', profile: '/profile', media: '/media', packages: inputs.packages, levels: inputs.levels,
     }) + '\0');
     const at = core.scratch(config.length);
     core.bytes(at, config.length).set(config);

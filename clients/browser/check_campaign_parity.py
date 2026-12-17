@@ -14,17 +14,21 @@ from original_bridge import NEUTRAL, Native
 
 
 def flight_inputs():
-    # Three seconds of input at the same cadence on every island.
+    # Include a trackpad impulse, a held spell grid, a map toggle and
+    # enough idle turns for an unintended flight-assistance reset to show.
+    menus = {32: "open_spell_menu", 53: "close_spell_menu",
+             69: "toggle_gameplay_map", 74: "toggle_gameplay_map"}
     return [
         dict(
             NEUTRAL,
             elapsed_centiseconds=(3, 3, 4)[i % 3],
-            longitudinal="accelerate" if 5 < i < 65 else "coast",
-            roll_axis=16 if 10 < i < 30 else 0,
-            pitch_axis=-8 if 15 < i < 20 else 0,
+            longitudinal="accelerate" if 5 < i < 31 or 54 < i < 65 else "coast",
+            roll_axis=16 if 10 < i < 30 else {80: 32, 81: 6, 82: 1}.get(i, 0),
+            pitch_axis=-8 if 15 < i < 20 else {80: -40, 81: -8, 82: -2}.get(i, 0),
             cast_left=i in (13, 27, 75),
+            **({"abandon_action": menus[i]} if i in menus else {}),
         )
-        for i in range(90)
+        for i in range(144)
     ]
 
 

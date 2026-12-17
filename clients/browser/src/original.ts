@@ -78,9 +78,10 @@ const indexedRequested = !staticCampaign && (visualMode === 'original' || visual
 let artMode: 'upscaled' | 'repainted' | undefined = visualMode === 'upscaled' || visualMode === 'repainted' ? visualMode : undefined;
 let tributeRequested = visualMode === 'tribute';
 let preparedArt: { mission: number; files: Map<string, ArrayBuffer> } | undefined;
-const gameRequest = localRuntime ? createLocalGameClient(staticCampaign ? demoRoot + '/' : undefined, owner,
+const localGame = localRuntime ? createLocalGameClient(staticCampaign ? demoRoot + '/' : undefined, owner,
   staticCampaign ? {
     living: () => tributeRequested || voxelRequested,
+    storageUnavailable: () => showPingBanner('Browser storage unavailable · Saves will last for this tab only.'),
     plan: () => {
       return {
         living: tributeRequested || voxelRequested,
@@ -90,7 +91,8 @@ const gameRequest = localRuntime ? createLocalGameClient(staticCampaign ? demoRo
     },
     progress: transfer => meter?.progress(transfer),
     art: art => { preparedArt = { mission: art.mission, files: new Map(art.files) }; },
-  } : undefined) : fetch;
+  } : undefined) : undefined;
+const gameRequest = localGame?.request ?? fetch;
 let livingHud = tributeRequested && launchParams.get('hud') !== 'classic';
 document.body.toggleAttribute('data-living-hud', livingHud);
 const modernRequested = !localRuntime && visualMode === 'modern';
@@ -639,7 +641,7 @@ const quakeConsole = new QuakeConsole({
     const known = sessionStorage.getItem('carpet-launcher');
     if (known) { location.href = known; return; }
     if (staticCampaign) { location.assign('/'); return; }
-    if (localRuntime) throw new Error('The WASM playtest is bound to one game');
+    if (localRuntime) throw new Error('Choose the installation before opening the campaign');
     const {port} = await responseJson<{port: number}>(await fetch('/launcher/start', {method:'POST'}));
     const launcher = new URL(location.origin);
     launcher.port = String(port);
@@ -1157,7 +1159,7 @@ function showCampaign(status: BridgeStatus, launchedFromHub = false): boolean {
   const menu = status.campaign_menu;
   const results = menu?.phase === 'results' && status.phase === 'results';
   const select = menu?.phase === 'mission_select' && status.phase === 'mission_select';
-  if (localRuntime && results) message.textContent = 'NightSpire complete. This playtest includes one mission.';
+  if (localRuntime && !staticCampaign && results) message.textContent = 'NightSpire complete. This playtest includes one mission.';
   const heading = curtain.querySelector('h2')!;
   heading.textContent = results ? `${levelName(menu.completed_level_id)} · Results` :
     select ? 'Campaign map' : phase === 'refresh_assets' ? 'Mission assets unavailable' :
@@ -1367,29 +1369,44 @@ async function nativeFrontendChanged(reply: NativeFrontendReply): Promise<void> 
       location.assign(reply.command === 7 ? '/#multiplayer' : '/');
       return;
     }
-    if (reply.command === 6) {
+    if (reply.command === 4) {
+      titleMusic.pause(); titleMusicButton.hidden = true;
+      nativeFrontend.hide();
+      await playOpening('intro');
+      nativeFrontend.show();
+      return;
+    }
+    if ((reply.command ?? 0) >= 8) { meter?.wait('mission'); return; }
+    const restored = reply.phase === 'paused' && reply.asset_revision !== loadedAssetRevision;
+    if (reply.command === 6 || restored) {
       // Pausing alone can leave the entire title track downloading.
       titleMusic.removeAttribute('src');
       titleMusic.load();
       // Rust has selected the portal and completed the travel animation.
       // Keep the last frame visible until the delayed progress display.
       meter?.wait('mission');
-      await post('/control', { action: 'start_mission' });
+      if (!restored) await post('/control', { action: 'start_mission' });
       const status = await readStatus();
-      if (status.phase !== 'playing') throw new Error(status.error || 'Could not open this mission.');
+      if (status.phase !== (restored ? 'paused' : 'playing')) throw new Error(status.error || 'Could not open this mission.');
       campaignPhase = null;
       nativeFrontend.hide();
       // The menu ignores late callbacks once hidden. Flight owns errors
       // from here, including WebGL initialization on the first island.
       try {
+        controlVersion++;
+        clearMenuKeys(); clearInput();
+        gameplayAudio.stop(); objectiveSpeech.stop(); campaignMusic.stop();
         if (display instanceof TributeWorldRenderer || display instanceof OriginalWorldRenderer) display.dispose();
         history.reset(); terrainIdentity = ''; lastFrame = null; lastHudState = null;
-        started = false;
+        inspectionGeneration = ''; inspectedExit = null;
+        nativeMenus = { map_open: false, spells_open: false, player_information_open: false };
+        playing = started = false;
         await enterGameplay(status);
       } catch (error) { fail(error); }
       return;
     }
     if (reply.phase === 'title' || reply.phase === 'mission_select' || reply.phase === 'results') {
+      if (!campaignPhase && started) showCampaign(await readStatus());
       campaignPhase = reply.phase;
       return;
     }
@@ -1443,12 +1460,13 @@ function clearInput(preserveFullStop = false): void {
   smartPing.cancel();
   keys.clear(); mouseButtons.clear(); pendingMouseCasts.clear(); consumedCycleButtons.clear();
   landscapeCasts.clear();
-  if (landscapeInput() && connected && playing && !localRuntime) {
-    if (stream?.active) stream.resetInput();
+  if (landscapeInput() && connected && playing) {
+    if (localGame) localGame.sendControl({action: 'reset_input'});
+    else if (stream?.active) stream.resetInput();
     else if (!leavingPage) void post('/control', { action: 'reset_input' }).catch(fail);
   }
   flightMouse.clear(); queuedCasts = 0; queuedRecovery = false;
-  sentMouseX = sentMouseY = 0;
+  sentMouseX = sentMouseY = lastStreamTurn = 0;
   removeCastleStage = false; surrenderPlayer = false;
   inputFlushQueued = false;
   if (inputFlushTimer !== null) { window.clearTimeout(inputFlushTimer); inputFlushTimer = null; }
@@ -1558,6 +1576,13 @@ async function control(action: string, fields: Record<string, unknown> = {}): Pr
   const informationMutation = action === 'menu' && (fields.menu_action === 'show_player_information' || fields.menu_action === 'hide_player_information');
   const spellMenuAction = action === 'assign_spell' || (action === 'menu' &&
     (fields.menu_action === 'open_spell_menu' || fields.menu_action === 'close_spell_menu'));
+  // The menu appearance is authoritative on the next Rust frame. Do not
+  // invalidate that frame while waiting for a separate transport response.
+  if (localGame && playing && action === 'menu' && spellMenuAction) {
+    clearInput(true);
+    localGame.sendControl({action, ...fields});
+    return;
+  }
   const keepFlightInput = spellMutation || informationMutation || action === 'toggle_help' || action === 'toggle_flight_assistance' ||
     action === 'toggle_sound' || action === 'toggle_music' || action === 'toggle_speech' || action === 'source_speed' || action === 'source_viewport' || action === 'source_brightness' ||
     action === 'toggle_player_names' || action === 'toggle_icons_map' || action === 'toggle_panel_transparency' || action === 'toggle_flat_shading' ||
@@ -1632,6 +1657,9 @@ async function control(action: string, fields: Record<string, unknown> = {}): Pr
     if (isLoadAction && !reloadingForSave) saveLoading.hidden = true;
     controlsPending--; busy = controlsPending > 0;
   }
+  // The menu owns the display now. Consume the worker's final publication
+  // once so the paused scene and any subsequent save use the same tick.
+  if (staticCampaign && action === 'pause' && connected && !playing) await pollFrame(true);
 }
 
 function syncPlayerInformation(): void {
@@ -1659,7 +1687,7 @@ async function pollFrame(forceNative = false): Promise<void> {
     if (busy || (nativeMode && nativeFrontend.isActive() && !forceNative)) return;
     const geometry = isGeometryDisplay(display);
     bundled = display instanceof OriginalWorldRenderer || display instanceof TributeWorldRenderer;
-    const waitParam = !localRuntime && playing && lastFrame ? '&wait=1' : '';
+    const waitParam = playing && !forceNative && lastFrame ? '&wait=1' : '';
     const endpoint = bundled ? '/world-packet' + (lastFrame ? `?after=${lastFrame.sequence}&generation=${lastFrame.runtimeGeneration}${waitParam}${slotSuffix('&')}` : slotSuffix('?'))
       : (geometry ? '/world-frame' : '/frame') + slotSuffix('?');
     // A slow guest can lose the delta stream and then spend longer than
@@ -1983,7 +2011,8 @@ async function pollFrame(forceNative = false): Promise<void> {
     }
     lastFrame = frame;
     gotNewFrame = true;
-    const consumed = !stream?.active || (state.input_ack?.[0] === stream.id && state.input_ack[1] >= lastStreamTurn);
+    const inputSource = stream?.active ? stream.id : localRuntime ? 'wasm' : undefined;
+    const consumed = !inputSource || (state.input_ack?.[0] === inputSource && state.input_ack[1] >= lastStreamTurn);
     if (playing && !state.paused && consumed && flightMouse.onTickAdvanced(frame.tick)) requestInputFlush(true);
     Object.assign(window, { originalState: state, originalObservation: observation });
     syncPlayerInformation();
@@ -2004,7 +2033,7 @@ async function pollFrame(forceNative = false): Promise<void> {
   finally {
     if (!forceNative && nativeMode && nativeFrontend.isActive() && stream?.active) polling = false;
     else if (!forceNative && connected && !campaignPhase) {
-      const delay = !localRuntime && playing && bundled
+      const delay = playing && bundled
         ? (repeatedFramePolls ? 8 : 0)
         : Math.max(5, pollInterval - (performance.now() - before));
       if (gotNewFrame && delay === 0) queueMicrotask(() => void pollFrame());
@@ -2080,14 +2109,14 @@ async function sendInput(): Promise<void> {
   const serialized = JSON.stringify(input);
   const now = performance.now();
   const held = input.cast_left_held || input.cast_right_held;
-  if (!localRuntime && serialized === lastSentInput && (stream?.active && !held || now - lastInputSentAt < (held ? 100 : 250)) &&
+  if (serialized === lastSentInput && ((stream?.active || localRuntime) && !held || now - lastInputSentAt < (held ? 100 : 250)) &&
       !cast && !recovery && !fullStop && !input.cast_left && !input.cast_right &&
       !removeCastleStage && !surrenderPlayer) return;
   removeCastleStage = false;
   surrenderPlayer = false;
   pendingMouseCasts.clear();
   landscapeCasts.consumePresses();
-  const mouseChanged = !abandonShown && (!stream?.active || mouse.x !== sentMouseX || mouse.y !== sentMouseY);
+  const mouseChanged = !abandonShown && ((!stream?.active && !localRuntime) || mouse.x !== sentMouseX || mouse.y !== sentMouseY);
   if (mouseChanged) flightMouse.beginSend();
   inputBusy = true;
   try {
@@ -2097,6 +2126,9 @@ async function sendInput(): Promise<void> {
       const active = Object.fromEntries(Object.entries(input).filter(([, value]) =>
         value !== false && value !== 0 && value !== 'coast' && value !== 'neutral'));
       const serial = stream.send('input', { command: active });
+      if (mouseChanged) lastStreamTurn = serial;
+    } else if (localGame) {
+      const serial = localGame.sendInput(input);
       if (mouseChanged) lastStreamTurn = serial;
     } else await post('/input', { command: input });
     lastSentInput = serialized;
@@ -2896,7 +2928,8 @@ async function prepareFlightDisplay(
           ...(latestFeedbackStatus?.tmap_receipt_sequence ? {draw_sequence: draw.sequence.toString()} : {}),
           session_generation: draw.sessionGeneration.toString(), tick: draw.tick.toString(),
           yaw: draw.yaw, selectors: draw.selectors};
-        if (stream?.active) stream.send('control', data);
+        if (localGame) localGame.sendControl(data);
+        else if (stream?.active) stream.send('control', data);
         else void post('/control', data).catch(fail);
       };
     }

@@ -147,6 +147,10 @@ test('source menu bindings and hardcoded left modifiers follow held and released
   const read = (...codes: string[]) => sourceMenuKeys(new Set(codes), bindings);
   assert.deepEqual(read(), { spells: false, information: false, mark: false, next: false, previous: false });
   assert.equal(read('KeyJ').spells, true);
+  assert.equal(read('ControlRight').spells, false);
+  const right = new Set(['ControlRight']);
+  assert.equal(sourceMenuKeys(right, []).spells, true);
+  assert.equal(sourceMenuKeys(right, ['ControlRight']).spells, false);
   assert.equal(read('ControlLeft').spells, false, 'superseded spell binding is inactive');
   assert.equal(read('KeyK').information, true);
   assert.equal(read('KeyL').mark, true); assert.equal(read('KeyL').next, false);

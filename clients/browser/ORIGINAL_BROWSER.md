@@ -152,7 +152,30 @@ authored house at slot 38 and its local terrain patch. A Fireball opens the
 faces adjoining the cells Rust actually removed. The browser fetches that
 projection when its revision changes.
 
-## Private NightSpire WASM playtest
+## Browser campaign on Pages
+
+The full campaign is the reference for both browser transports. The hosted
+player calls the Rust runtime through the native library. The static player
+compiles the same desktop frontend library for WASI. Both use the same flight
+renderer, spell grid, map and keyboard and pointer adapter. The worker accepts
+input immediately and reports which sample Rust consumed. It copies terrain
+when the engine reports a mutation or the game session changes.
+
+The five-mission demo and the local-folder campaign use the same WASM file.
+Choosing a supported installation supplies the full campaign package set.
+The original save scroll writes to this browser’s storage for the current site.
+The installations have separate slots and preferences. Reloading a saved
+flight from the title disc loads that mission’s environment and resumes from
+the saved pause. Keep the original installation available for folder play.
+Clearing site data also removes these saves.
+
+To compare a staged player with a known full installation, run
+`python3 -B clients/browser/check_campaign_parity.py "$INSTALL" "$LIBRARY" "$PLAYER"`
+from the repository root. Use the installation directory, native frontend
+library, and staged play directory. This compares the render observations
+turn by turn, allowing the campaign graph to differ between package sets.
+
+## Single-mission development fixture
 
 This opt-in route runs the same package-backed Rust runtime in a browser worker.
 The existing Three.js client receives guarded world, HUD and input data from the

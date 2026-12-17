@@ -76,7 +76,7 @@ export class OriginalWasi {
   private readonly binary: WasmExports;
   private constructor(binary: WasmExports, private readonly root: PreopenDirectory) { this.binary = binary; }
 
-  mountMenu(bytes: ArrayBuffer, art?: {missions: {level_id: string}[]}): void {
+  mountMenu(bytes: ArrayBuffer, profile: Directory | undefined, media: object | undefined, art?: {missions: {level_id: string}[]}): void {
     const menu = mount(bytes).dir;
     const language = this.root.dir.contents.get('language');
     const metadata = menu.contents.get('manifest.json');
@@ -87,7 +87,10 @@ export class OriginalWasi {
     }
     menu.contents.set('language', language);
     this.root.dir.contents.set('menu', menu);
-    this.root.dir.contents.set('profile', new Directory([]));
+    this.root.dir.contents.set('profile', profile ?? new Directory([]));
+    if (media) this.root.dir.contents.set('media', new Directory([
+      ['media.json', new File(utf8Encoder.encode(JSON.stringify(media)), { readonly: true })],
+    ]));
   }
 
   private previous?: { name: string; stub: Directory };

@@ -47,6 +47,9 @@ struct Paths {
     media: Option<PathBuf>,
     hud: Option<PathBuf>,
     packages: Vec<PackageInput>,
+    #[cfg(target_arch = "wasm32")]
+    #[serde(default)]
+    levels: Vec<String>,
 }
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -120,6 +123,10 @@ struct Presenter {
     fb: FrameBuf,
     profile: String,
     was_campaign: bool,
+    #[cfg(target_arch = "wasm32")]
+    levels: Vec<String>,
+    #[cfg(target_arch = "wasm32")]
+    pending_slot: Option<save_slots::SavedSlot>,
 }
 impl Drop for Presenter {
     fn drop(&mut self) {
@@ -152,6 +159,10 @@ impl Presenter {
             fb: FrameBuf::new(640, 480),
             profile: "night".into(),
             was_campaign: false,
+            #[cfg(target_arch = "wasm32")]
+            levels: paths.levels,
+            #[cfg(target_arch = "wasm32")]
+            pending_slot: None,
         })
     }
 
@@ -339,8 +350,31 @@ impl Presenter {
         {
             command = 1;
         }
-        if let SlotResponse::Load(index) = self.ui.slots.advance(elapsed, &mut self.rt) {
-            let result = self.ui.slots.store().load(index).and_then(|s| {
+        // A browser mounts a deferred environment between two frontend
+        // frames. Keep the original slot and the active session intact until
+        // the validated candidate is ready to replace it.
+        let mut loading = None;
+        #[cfg(target_arch = "wasm32")]
+        if let Some(slot) = self.pending_slot.take() {
+            loading = Some(Ok(slot));
+        }
+        if loading.is_none() {
+            if let SlotResponse::Load(index) = self.ui.slots.advance(elapsed, &mut self.rt) {
+                let save = self.ui.slots.store().load(index);
+                #[cfg(target_arch = "wasm32")]
+                if let Ok(slot) = &save {
+                    if let Ok(id) = sim_core::campaign::backend::Mc2RuntimePackageResolver::saved_world_level(&slot.payload) {
+                        if let Some(mission) = self.levels.iter().position(|level| level == id.as_str()) {
+                            self.pending_slot = save.ok();
+                            return Ok(8 + mission as i32);
+                        }
+                    }
+                }
+                loading = Some(save);
+            }
+        }
+        if let Some(save) = loading {
+            let result = save.and_then(|s| {
                 let mut candidate = self
                     .rt
                     .prepare_saved_session(&s.payload, s.preferences.as_ref())?;

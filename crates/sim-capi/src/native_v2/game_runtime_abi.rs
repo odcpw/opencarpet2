@@ -901,9 +901,27 @@ impl RuntimeRecord {
                 "PACKAGE_SET_ALREADY_INSTALLED: replay load requires a fresh runtime",
             ));
         }
-        // A save can restore a different mission or a secret continuation.
+        // The map has no live environment. A deferred flight restore can
+        // require a different island, including a secret continuation.
         if inputs.first().is_some_and(|input| input.defer_environment) {
-            preflight_sound_banks(&mut inputs, &mut resolver)?;
+            if world {
+                let level = Mc2RuntimePackageResolver::saved_world_level(save_json)
+                    .map_err(|message| AbiError::new(MC_STATUS_VALIDATION_FAILED, message))?;
+                for input in &mut inputs {
+                    input.prepared = None;
+                }
+                let selected = resolver.installed_package_root(&level)
+                    .and_then(|root| inputs.iter_mut().find(|input| input.campaign.package_root == root))
+                    .ok_or_else(|| AbiError::new(MC_STATUS_VALIDATION_FAILED, "missing saved environment"))?;
+                selected.prepare_entry(&mut resolver)?;
+            } else {
+                // Legacy flight replays can visit several environments.
+                let header: serde_json::Value = serde_json::from_slice(save_json)
+                    .map_err(|error| AbiError::new(MC_STATUS_VALIDATION_FAILED, error.to_string()))?;
+                if header["save_contract"] != sim_core::campaign::backend::MC2_CAMPAIGN_MAP_SAVE_CONTRACT {
+                    preflight_sound_banks(&mut inputs, &mut resolver)?;
+                }
+            }
         }
         let guard = RuntimeGuard { runtime_id: handle, generation };
         if world {

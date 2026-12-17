@@ -570,6 +570,7 @@ fn multiplayer_demo_requires_an_existing_room_and_only_offers_demo_maps() {
             .contains("<html data-mc2-demo ")
     );
     assert_eq!(f.get("/api/health", "").1["mc2_demo"], true);
+    assert_eq!(request(addr, "OPTIONS", "/api/rooms", "").0, 204);
     for session in [
         json!({"kind":"solo", "player":"Pilot"}),
         json!({"kind":"demo", "nonce":"0123456789abcdef0123456789abcdef"}),

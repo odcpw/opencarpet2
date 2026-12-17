@@ -1,3 +1,4 @@
+import { LocalFlightInput } from './original-local-input';
 import { LocalFrontend, frontendReply } from './original-local-frontend';
 import { LocalAudio } from './original-local-audio';
 import { LocalSpeech } from './original-local-speech';
@@ -13,24 +14,29 @@ type Identity = {
   mode: string;
   session: { generation: number | string; tick: number | string; session_id: string } | null;
   active_runtime_flow?: { bound_level_id: string };
-  player_preferences?: { preferences?: { keys?: string[]; sound_volume?: number; music_volume?: number; sound_enabled?: boolean; music_enabled?: boolean; speech_enabled?: boolean } };
+  source_speed_index?: number;
+  player_preferences?: { assistance_sequence?: number; preferences?: {
+    invert_mouse?: boolean; mouse_sensitivity?: number; show_help?: boolean;
+    keys?: string[]; sound_volume?: number; music_volume?: number; sound_enabled?: boolean; music_enabled?: boolean; speech_enabled?: boolean } };
   frontend_media?: { campaign_return?: { phase: string; cutscene_id?: number } };
   campaign_menu?: { phase: string; selected_level_id?: string; briefing_speech?: SpeechSegment };
   display_settings?: { reflections: boolean; top_bar?: boolean; minimap?: boolean; flat_shading?: boolean; sky?: boolean; shadows?: boolean; viewport_size?: number };
   source_player_names_visible?: boolean;
 };
-const neutral = { longitudinal: 'coast', lateral: 'neutral', roll_axis: 0, pitch_axis: 0,
-  cast_selected: false, cast_left: false, cast_right: false };
-const edges = ['cast_selected', 'cast_left', 'cast_right', 'recover_player', 'full_stop', 'surrender_player', 'remove_castle_stage'];
 const encoder = new TextEncoder();
 const json = (body: unknown, status = 200): LocalReply => ({ status, body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } });
 
 class TerrainPublication {
   revision = 0;
-  session = 0n;
+  private mutation?: bigint;
+  private handle?: bigint;
+  private session = 0n;
   bytes: Uint8Array<ArrayBuffer> = new Uint8Array(0);
 
-  refresh(core: OriginalWasi, handle: bigint, generation: bigint): void {
+  refresh(core: OriginalWasi, handle: bigint, generation: bigint, mutation: bigint): void {
+    // Rust tracks the canonical terrain across all five planes, including
+    // spell impacts and castle construction. A load can reuse a generation.
+    if (this.handle === handle && generation === this.session && mutation === this.mutation) return;
     const planeSize = 65_536, length = 5 * planeSize;
     const scratch = core.scratch(length + 8);
     for (let kind = 0; kind < 5; kind++) {
@@ -38,29 +44,60 @@ class TerrainPublication {
         scratch + 8 + kind * planeSize, planeSize, scratch);
       if (core.view().getUint32(scratch, true) !== planeSize) throw new Error('Incomplete WASM terrain plane');
     }
-    const next = core.bytes(scratch + 8, length);
-    if (generation !== this.session || next.length !== this.bytes.length || next.some((value, at) => value !== this.bytes[at])) {
-      this.bytes = next.slice();
-      this.session = generation;
-      this.revision++;
-    }
+    this.bytes = core.bytes(scratch + 8, length).slice();
+    this.handle = handle;
+    this.session = generation;
+    this.mutation = mutation;
+    this.revision++;
   }
 }
 
 export class OriginalLocalRuntime {
   private identity!: Identity;
   private handle: bigint;
-  private input: Command = { ...neutral };
-  private controls: Command[] = [];
+  private readonly input = new LocalFlightInput();
   private running = false;
-  private drawReady = false;
   private deadline = 0;
   private clockRemainder = 0;
   private sequence = 0;
   private nextRequest = 0;
   private lastRequest?: { body: string; reply: LocalReply };
   private packet: ArrayBuffer | null = null;
+  private wakeFrame?: () => void;
+
+  // One outstanding frame request provides backpressure. Let the worker
+  // process input and menu commands while the renderer waits for a new tick.
+  waitForFrame(wake: () => void): boolean {
+    if (!this.running || this.wakeFrame) return false;
+    this.wakeFrame = wake;
+    return true;
+  }
+
+  private publishPacket(packet: ArrayBuffer | null): void {
+    this.packet = packet;
+    const wake = this.wakeFrame;
+    this.wakeFrame = undefined;
+    wake?.();
+  }
+
+  submitControl(control: Command): void {
+    // Fast controls still pass through the same validation as ordered RPCs.
+    // A late renderer callback must not mutate a subsequent menu session.
+    if (!this.running && control.action !== 'reset_input') return;
+    try {
+      if (control.action === 'reset_input' || control.action === 'menu' || control.action === 'tmap_draw') {
+        this.control(control);
+      }
+    } catch (error) {
+      this.stopOnError(error);
+    }
+  }
+
+  submitInput(command: Command, sequence: number): void {
+    if (this.running) this.input.submit(command, sequence, performance.now());
+  }
   private lastMenu: MenuAdmission | null = null;
+  private menuState = 0;
   private currentLife = 0;
   private failure: string | null = null;
   private readonly terrain = new TerrainPublication();
@@ -98,17 +135,24 @@ export class OriginalLocalRuntime {
     setInterval(() => this.pump(), 5);
   }
 
-  async prepare(body: string, load: (index: number) => Promise<[ArrayBuffer, Map<number, number>, number?, ArrayBuffer?]>) {
+  // A paused slot may belong to a different environment. The desktop
+  // presenter reads its saved definition and retains the candidate while
+  // the worker mounts that island before the next frontend frame.
+  pendingRestore = 0;
+
+  async prepare(path: string, body: string, load: (index: number) => Promise<[ArrayBuffer, Map<number, number>, number?, ArrayBuffer?]>) {
     const value = JSON.parse(body);
-    if (value.sequence !== this.nextRequest || value.action !== 'start_mission' || !this.inputs.levels) return;
-    const index = this.inputs.levels.indexOf(this.identity.campaign_menu?.selected_level_id ?? '') + 1;
-    if (!index) throw new Error('Choose an available mission on the map.');
-    if (index === this.active) return;
+    if (!this.inputs.levels) return;
+    const restore = path === '/frontend' && this.pendingRestore;
+    if (!restore && (value.sequence !== this.nextRequest || value.action !== 'start_mission')) return;
+    const index = restore || this.inputs.levels.indexOf(this.identity.campaign_menu?.selected_level_id ?? '') + 1;
+    if (!index || !this.inputs.levels[index - 1]) throw new Error('Choose an available mission on the map.');
     const [files, textures, shared, changes] = await load(index);
     this.core.mountEnvironment(index, files, shared ?? index, changes);
     this.textureSizes.clear();
     for (const [key, size] of textures) this.textureSizes.set(key, size);
     this.active = index;
+    this.pendingRestore = 0;
   }
 
   private media(command: Command) {
@@ -124,18 +168,24 @@ export class OriginalLocalRuntime {
     const core = this.core;
     core.call('mc_game_runtime_open_level_v1', this.handle, this.outer);
     this.refreshIdentity();
-    core.call('mc_game_runtime_pause_v1', this.handle, this.outer);
+    this.bindSession();
+  }
+
+  private bindSession() {
+    const core = this.core;
+    const paused = this.paused;
+    if (!paused) core.call('mc_game_runtime_pause_v1', this.handle, this.outer);
     this.refreshIdentity();
     core.send('mc_game_runtime_preferences_command_json_v1', [this.handle, this.outer], {
       operation: 'install_languages', cache_dir: '/language',
     });
     this.refreshIdentity();
-    core.call('mc_game_runtime_resume_v1', this.handle, this.outer);
+    if (!paused) core.call('mc_game_runtime_resume_v1', this.handle, this.outer);
     this.refreshIdentity();
     this.revision++;
     this.speech.reset();
-    this.clockRemainder = 0; this.lastMenu = null; this.drawReady = false;
-    this.input = { ...neutral }; this.controls = [];
+    this.clockRemainder = 0; this.lastMenu = null;
+    this.input.reset(true);
     if (this.active) this.audio.bind('env' + this.active);
     this.publish();
   }
@@ -270,15 +320,15 @@ export class OriginalLocalRuntime {
   }
 
   private publish(): void {
-    if (!this.identity.session) { this.packet = null; return; }
+    if (!this.identity.session) { this.publishPacket(null); return; }
     const core = this.core;
     core.call('mc_game_runtime_presentation_frame_v1', ...this.guarded, 1);
     const observation = core.read('mc_game_runtime_render_observation_copy_v1', this.guarded, 2 * 1024 * 1024);
-    const { value: observed } = decodeRenderPublication(observation);
+    const { value: observed, terrain_mutation_sequence } = decodeRenderPublication(observation);
     const camera = observed.source_camera_pose;
     const palette = core.read('mc_native_campaign_palette_copy', this.native, 768);
     if (palette.length !== 768) throw new Error('Invalid WASM palette');
-    this.terrain.refresh(core, this.handle, this.generation);
+    this.terrain.refresh(core, this.handle, this.generation, terrain_mutation_sequence);
     const scratch = core.scratch(4096 * 64 + 8);
     core.call('mc_native_campaign_world_entity_presentations_copy', ...this.native, camera.yaw, scratch + 8, 4096, 64, scratch);
     const rowCount = core.view().getUint32(scratch, true);
@@ -297,14 +347,18 @@ export class OriginalLocalRuntime {
     const objective = this.snapshot('mc_native_campaign_objective_stage_state', [this.handle, this.generation, 0, 0], this.inputs.layouts.Objective);
     const menuOffset = core.scratch(8);
     core.call('mc_game_runtime_player_menu_state_v1', ...this.guarded, menuOffset);
-    const menuState = core.view().getUint8(menuOffset);
+    const menuState = this.menuState = core.view().getUint8(menuOffset);
     const menu = observed.source_menu_admission;
+    if (menu && Boolean(this.lastMenu?.map_open) !== menu.map_open) this.input.mapChanged();
     if (menu) this.lastMenu = { action: menu.action, admitted: menu.admitted, map_open: menu.map_open,
       spells_open: menu.spells_open, player_information_open: menu.player_information_open };
     this.currentLife = observed.player_vitals.life;
     const preferences = this.identity.player_preferences?.preferences;
     const state = encoder.encode(JSON.stringify({ sequence: this.sequence, runtime_generation: this.outer.toString(),
       session_generation: this.generation.toString(), tick: this.tick.toString(), asset_revision: this.revision,
+      input_ack: this.input.applied, flight_assistance_sequence: this.identity.player_preferences?.assistance_sequence ?? 0,
+      invert_mouse: preferences?.invert_mouse === true, mouse_sensitivity: preferences?.mouse_sensitivity ?? 100,
+      show_help: preferences?.show_help === true, source_speed_index: this.identity.source_speed_index ?? 0,
       paused: this.paused, player_pose: observed.player_pose, source_menu_admission: this.lastMenu, source_menu_state: menuState,
       sound_enabled: preferences?.sound_enabled !== false, sound_volume: preferences?.sound_volume ?? 127,
       music_enabled: preferences?.music_enabled !== false, music_volume: preferences?.music_volume ?? 127,
@@ -330,7 +384,7 @@ export class OriginalLocalRuntime {
     packet.set(encoder.encode('MCB1'));
     header.setUint32(4, frame.length, true); header.setUint32(8, state.length, true); header.setUint32(12, observation.length, true);
     packet.set(frame, 16); packet.set(state, 16 + frame.length); packet.set(observation, 16 + frame.length + state.length);
-    this.packet = packet.buffer;
+    this.publishPacket(packet.buffer);
   }
 
   private timescale = 1;
@@ -338,7 +392,7 @@ export class OriginalLocalRuntime {
   private pump(): void {
     if (!this.running || performance.now() < this.deadline) return;
     try {
-      const command = this.controls.shift() ?? { ...this.input };
+      const command = this.input.turn(performance.now());
       if (command.full_stop) Object.assign(command, { cast_selected: false, recover_player: false, remove_castle_stage: false });
       else if (command.cast_selected || command.recover_player) {
         if (this.currentLife < 0) Object.assign(command, { cast_selected: false, recover_player: true });
@@ -350,18 +404,21 @@ export class OriginalLocalRuntime {
       this.core.send('mc_game_session_step_json_v1', this.native, command);
       this.refreshIdentity();
       this.audio.music(this.native, true);
-      for (const edge of edges) this.input[edge] = false;
-      this.drawReady = false;
+
       this.deadline = Math.max(this.deadline + 1000 / (30 * this.timescale), performance.now());
       const changed = this.core.scratch(8);
       this.core.call('mc_game_runtime_finish_mission_if_ready_result_v1', ...this.guarded, changed);
       if (this.core.view().getUint8(changed)) { this.running = false; this.refreshIdentity(); }
       this.publish();
     } catch (error) {
-      this.failure = error instanceof Error ? error.message : String(error);
-      this.running = false;
-      this.packet = null;
+      this.stopOnError(error);
     }
+  }
+
+  private stopOnError(error: unknown): void {
+    this.failure = error instanceof Error ? error.message : String(error);
+    this.running = false;
+    this.publishPacket(null);
   }
 
   private control(value: Command): void {
@@ -431,8 +488,9 @@ export class OriginalLocalRuntime {
       case 'pause':
         if (!this.paused) this.core.call('mc_game_runtime_pause_v1', this.handle, this.outer);
         this.running = false;
-        this.input = { ...neutral }; this.controls = [];
+        this.input.reset(true);
         break;
+      case 'reset_input': this.input.reset(); return;
       case 'reset':
         if (this.paused) {
           this.core.call('mc_game_runtime_resume_v1', this.handle, this.outer);
@@ -441,8 +499,8 @@ export class OriginalLocalRuntime {
         this.core.call('mc_game_session_reset_v1', ...this.native);
         this.refreshIdentity();
         this.core.call('mc_game_runtime_pause_v1', this.handle, this.outer);
-        this.running = false; this.drawReady = false;
-        this.input = { ...neutral }; this.controls = []; this.clockRemainder = 0; this.lastMenu = null;
+        this.running = false;
+        this.input.reset(true); this.clockRemainder = 0; this.lastMenu = null;
         break;
       case 'map': this.queueTurn({ abandon_action: 'toggle_gameplay_map' }); return;
       case 'menu': this.queueTurn({ abandon_action: value.menu_action }); return;
@@ -469,18 +527,16 @@ export class OriginalLocalRuntime {
         const scratch = this.core.scratch(Math.max(8, selectors.length * 2));
         selectors.forEach((n, i) => this.core.view().setUint16(scratch + i * 2, n, true));
         this.core.call('mc_game_runtime_tmap_draw_v1', ...this.guarded, Number(value.yaw), scratch, selectors.length);
-        this.drawReady = true;
         return;
       }
-      default: throw new Error('This control is unavailable in the one-mission WASM playtest.');
+      default: throw new Error('Unsupported campaign command: ' + String(value.action));
     }
     this.refreshIdentity();
     this.publish();
   }
   private queueTurn(fields: Command): void {
-    if (!this.running || this.paused || this.controls.length >= 128) throw new Error('The mission is not accepting turn controls');
-    this.controls.push({ ...neutral, ...fields });
-    if (fields.abandon_action === 'toggle_gameplay_map') for (const edge of edges) this.input[edge] = false;
+    if (!this.running || this.paused) throw new Error('The mission is not accepting turn controls');
+    this.input.queue(fields);
   }
 
   private menuFrame(request: string): LocalReply {
@@ -488,14 +544,36 @@ export class OriginalLocalRuntime {
     const { elapsed, events } = JSON.parse(request);
     if (!Number.isInteger(elapsed) || elapsed < 0 || elapsed > 250000 || !Array.isArray(events))
       throw new Error('Invalid menu input');
+    const previous = this.handle;
+    const wasPaused = this.paused;
     const frame = this.frontend.frame(this.handle, events, elapsed);
     this.handle = frame.handle;
     this.refreshIdentity();
+    if (frame.command >= 8) {
+      this.pendingRestore = frame.command - 7;
+    } else if (frame.command === 2 || frame.command === 3) {
+      this.input.queue({abandon_action: frame.command === 2 ? 'confirm_abandon' : 'cancel_abandon_confirmation'});
+      this.deadline = performance.now();
+      this.pump();
+    } else if (!this.identity.session) {
+      this.running = false;
+      this.input.reset(true);
+      this.menuState = 0;
+      this.publishPacket(null);
+    } else if (this.handle !== previous) {
+      this.running = false;
+      this.bindSession();
+    } else if (wasPaused && !this.paused) {
+      this.running = true;
+      this.deadline = performance.now();
+      this.publish();
+    }
     const {phase, level_id, settings, asset_revision, paused} = this.status();
     const cue = this.identity.campaign_menu?.briefing_speech;
     const briefing = phase === 'mission_select' && settings?.sound_enabled !== false &&
       settings?.speech_enabled !== false && cue && (this.discSpeech || cue.track <= 5) ? cue : undefined;
     return frontendReply(frame.body, { briefing, soundVolume: settings?.sound_volume, phase, level_id, paused, asset_revision, running: this.running,
+      abandon_open: this.menuState === 13 || this.menuState === 14,
       command: frame.command, music: settings?.music_enabled, volume: settings?.music_volume });
   }
 
@@ -523,9 +601,7 @@ export class OriginalLocalRuntime {
     if (value.sequence !== this.nextRequest) return json({ error: 'Local game command out of sequence' }, 409);
     let consoleReply: unknown;
     if (endpoint === '/input') {
-      const command = { ...value.command as Command };
-      for (const edge of edges) if (this.input[edge]) command[edge] = true;
-      this.input = command;
+      this.submitInput(value.command as Command, this.nextRequest);
     } else if (endpoint === '/control' && value.action === 'debug_command') {
       consoleReply = this.core.exchange('mc_game_session_debug_command_json_v1', [this.handle, this.outer], value.request, 4096);
       this.refreshIdentity();
@@ -545,7 +621,8 @@ export class OriginalLocalRuntime {
     } else if (endpoint === '/control') this.control(value);
     else return json({ error: 'Unknown local game request' }, 404);
     this.nextRequest++;
-    const reply = json({...this.status(), console: consoleReply});
+    const reply = endpoint === '/input' || value.action === 'tmap_draw' || value.action === 'reset_input'
+      ? json({ next_sequence: this.nextRequest }) : json({...this.status(), console: consoleReply});
     this.lastRequest = { body, reply };
     return reply;
   }

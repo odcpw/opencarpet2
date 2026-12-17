@@ -7,10 +7,11 @@ export interface CampaignReceiver {
   living: () => boolean;
   progress: (transfer: TransferProgress) => void;
   art: (art: MissionArt) => void;
+  storageUnavailable: () => void;
 }
 
 /** Worker transport for the same Original renderer and input API. */
-export function createLocalGameClient(base?: string, owner?: OwnerFiles, campaign?: CampaignReceiver): typeof fetch {
+export function createLocalGameClient(base?: string, owner?: OwnerFiles, campaign?: CampaignReceiver) {
   const worker = new Worker(new URL('./original-local-worker.ts', import.meta.url), { type: 'module' });
   let nextId = 0;
   let failed: Error | null = null;
@@ -18,9 +19,10 @@ export function createLocalGameClient(base?: string, owner?: OwnerFiles, campaig
     reject: (error: Error) => void; resolve: (reply: LocalReply) => void; touch?: () => void;
   }>();
   worker.onmessage = ({ data }: MessageEvent<LocalReply & {
-    id: number; progress?: TransferProgress; art?: MissionArt;
+    id: number; storageUnavailable?: boolean; progress?: TransferProgress; art?: MissionArt;
   }>) => {
-    if (data.progress) {
+    if (data.storageUnavailable) campaign?.storageUnavailable();
+    else if (data.progress) {
       for (const request of pending.values()) request.touch?.();
       campaign?.progress(data.progress);
     } else if (data.art) campaign?.art(data.art);
@@ -30,7 +32,7 @@ export function createLocalGameClient(base?: string, owner?: OwnerFiles, campaig
     failed = new Error(event.message || 'Local game worker failed');
     for (const request of pending.values()) request.reject(failed);
   };
-  return async (input, options) => {
+  const request: typeof fetch = async (input, options) => {
     if (failed) throw failed;
     const url = typeof input === 'string' ? input : input instanceof URL ? input.pathname + input.search : input.url;
     if (!url.startsWith('/original-api/')) throw new Error('Invalid local game URL');
@@ -52,7 +54,7 @@ export function createLocalGameClient(base?: string, owner?: OwnerFiles, campaig
         touch?.();
         signal?.addEventListener('abort', abort, { once: true });
         worker.postMessage({ id, base, plan: id === 1 ? campaign?.plan() : undefined,
-          living: url === '/original-api/control' && campaign?.living(),
+          living: (url === '/original-api/control' || url === '/original-api/frontend') && campaign?.living(),
           owner: id === 1 ? owner : undefined, path: url.slice('/original-api'.length), body: options?.body });
       });
       return new Response(reply.body ?? null, { status: reply.status ?? 200, headers: reply.headers });
@@ -61,5 +63,18 @@ export function createLocalGameClient(base?: string, owner?: OwnerFiles, campaig
       signal?.removeEventListener('abort', abort);
       pending.delete(id);
     }
+  };
+  let sequence = 0;
+  return {
+    request,
+    sendControl(control: object) {
+      if (failed) throw failed;
+      worker.postMessage({ control });
+    },
+    sendInput(command: object) {
+      if (failed) throw failed;
+      worker.postMessage({ input: command, sequence: ++sequence });
+      return sequence;
+    },
   };
 }

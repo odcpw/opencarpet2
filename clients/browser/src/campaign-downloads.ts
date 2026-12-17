@@ -7,7 +7,7 @@ export type DownloadPlan = { sizes: Record<string, number>; living: boolean; sav
 export type TransferProgress = { mission: number; loaded: number; total: number };
 export type MissionArt = { mission: number; files: [string, ArrayBuffer][] };
 
-export const wasmPath = '/play/campaign.wasm.gz?v=2';
+export const wasmPath = '/play/campaign.wasm.gz?v=3';
 const root = '/play/demo/';
 
 function missionFiles(number: number, living: boolean): string[] {
@@ -101,7 +101,9 @@ export class CampaignDownloads {
     for (let number = 1; number <= last; number++) {
       const paths = missionFiles(number, this.plan.living);
       for (const file of paths) {
-        if (number <= this.requested) break;
+        // Let a pending transfer finish, but never start speculative work
+        // while the player is flying. Selecting a portal takes priority.
+        if (this.requested > 0) return;
         await this.file(file, true);
       }
     }

@@ -2322,7 +2322,43 @@ for (const [id, biome] of [['demo-sky', 'night'], ['demo-salt', 'day']]) {
 const initialRoom = new URLSearchParams(location.search).get('room')
   || new URLSearchParams(location.hash.slice(1)).get('room');
 const demo = /^#demo=([1-5])$/.exec(location.hash);
-if (demo && !initialRoom && !demoMultiplayer) {
+// The invitation and the room request share the hub origin even when a
+// private DNS resolver returns a local address for its public hostname.
+async function hostDemoMap(map) {
+  history.replaceState(null, '', '/');
+  const pvp = Number(map) >= 50;
+  const name = formatMapLabel(map, pvp);
+  const wait = $('demo-wait');
+  wait.setAttribute('aria-label', 'Opening multiplayer room');
+  wait.querySelector('p').textContent = `Opening ${name}…`;
+  wait.showModal();
+  const cancel = new AbortController();
+  wait.oncancel = () => cancel.abort();
+  const timeout = setTimeout(() => cancel.abort(), 12000);
+  try {
+    const response = await fetch('/api/rooms', {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, signal: cancel.signal,
+      body: JSON.stringify({name, host:'Pilot', game:'OpenCarpet2', mode:pvp ? RETAIL_PVP : 'Co-op Campaign',
+        map, max_players:4, public:false, friendly_fire:pvp ? 'Full' : 'Off',
+        ai_tier:pvp ? 'Classic' : 'Classic 1995 FSM', wingmen:0}),
+    });
+    const result = await response.json();
+    if (!response.ok || !/^[2-9A-HJ-NP-Z]{4}$/.test(result.code)) throw new Error('Room unavailable');
+    location.replace('/?room=' + result.code);
+  } catch {
+    wait.close();
+    selectTab(pvp ? 'pvp' : 'coop');
+    $(pvp ? 'pvp-map' : 'coop-map').value = map;
+    $(pvp ? 'pvp-error' : 'coop-error').textContent = 'Couldn’t open a room. Please try again.';
+    refresh();
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+const hostDemo = /^#host=([1-5]|5[0-4])$/.exec(location.hash);
+if (demoMultiplayer && hostDemo && !initialRoom) {
+  hostDemoMap(hostDemo[1]);
+} else if (demo && !initialRoom && !demoMultiplayer) {
   history.replaceState(null, '', '/');
   selectTab('solo');
   $('solo-map').value = demo[1];

@@ -111,6 +111,17 @@ impl WorldFile {
 }
 
 impl Mc2RuntimePackageResolver {
+    /// Identify the environment required by a saved world before opening it.
+    /// The normal load still checks the definition against the installed game.
+    pub fn saved_world_level(bytes: &[u8]) -> Result<super::SemanticLevelId, String> {
+        if bytes.len() > MAX_MC2_WORLD_SAVE_BYTES {
+            return Err("world save exceeds its size limit".into());
+        }
+        let world = WorldFile::decode(bytes)?;
+        let flow = world.definition.runtime_flow().ok_or("missing saved runtime flow")?;
+        Ok(flow.bound_level_id().clone())
+    }
+
     pub fn save_game_state(
         &self,
         runtime: &GameRuntime<Mc2CampaignBackend>,

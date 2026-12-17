@@ -121,8 +121,10 @@ Reports stay local until you choose to share them.
 
 Use **Verify files** to check the installed campaign. **Reinstall** keeps your
 profiles and reports. The launcher's local browser player and native desktop
-player keep separate saves. On the public website, closing or reloading the
-tab ends your campaign, even if you selected your own game folder.
+player keep separate saves. On the public website, save from the pause menu
+before leaving. Load from the title screen in the same browser profile.
+For the full campaign, choose your game folder again first. Clearing site data
+deletes both demo and full-game browser saves.
 The launcher stores your campaign, profiles, reports and the latest session
 log, player.log, in the private directory for your system.
 
