@@ -38,6 +38,19 @@ def data_home():
     return path if path.is_absolute() else Path.home() / ".local/share"
 
 
+def needs_pvp_sprite_update(root):
+    """Earlier installers skipped the graphics boot pass for every roster."""
+    for path in (root / "multiplayer").glob("*/rosters/*/package/presentation.bin"):
+        try:
+            data = path.read_bytes()
+        except OSError:
+            continue
+        # Each particle has a 14-byte record after the 12-byte MCV1 header.
+        if data[:4] == b"MCV1" and len(data) >= 4870 and not any(data[24:4870:14]):
+            return True
+    return False
+
+
 def home():
     return data_home() / "opencarpet2/private"
 
@@ -312,6 +325,8 @@ def main():
             print("Verified installed files, startup of all 30 missions, audio and save slots.")
             if (root / "multiplayer").is_dir():
                 print("Verified all 10 PvP maps for 2, 3 and 4 players.")
+                if needs_pvp_sprite_update(root):
+                    print("Reinstall with your original files to update PvP sprite animations.")
             else:
                 print("Reinstall with your original files to add the 10 PvP maps.")
             return

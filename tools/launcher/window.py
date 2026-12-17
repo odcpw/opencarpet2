@@ -171,9 +171,13 @@ class Window:
                 self.label("Keep this window open. Your saves are stored separately.", 40, 155, color=MUTED)
         elif self.ready:
             self.label("Choose your player", 40, 4, 23, bold=True)
-            arenas = (self.app.current(self.app.home()) / "multiplayer").is_dir()
-            self.label("30 missions  ·  10 PvP maps" if arenas else "30 missions  ·  Reinstall for PvP",
-                       544, 10, 14, SEA)
+            root = self.app.current(self.app.home())
+            status = "30 missions  ·  10 PvP maps"
+            if not (root / "multiplayer").is_dir():
+                status = "30 missions  ·  Reinstall for PvP"
+            elif self.app.needs_pvp_sprite_update(root):
+                status = "Reinstall to update PvP sprites"
+            self.label(status, 544, 10, 14, SEA)
             for i, (look, name) in enumerate(self.app.LOOKS.items()):
                 self.button(name, 40+i*182, 55, 174, lambda key=look: self.select(key),
                             active=look == self.look)

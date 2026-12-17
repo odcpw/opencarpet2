@@ -1390,6 +1390,11 @@ fn level_two_authored_model76_builds_full_cluster_then_spawns_tail_on_expiry() {
         tail.source_entity_index,
         ArenaObjectKind::Model76TailSpawn
     )));
+    let views = session.campaign_entity_presentations(0).unwrap();
+    let view = views.iter().find(|row| row.entity_index == tail.source_entity_index)
+        .expect("the terminal impact survives its fire sphere group");
+    assert_eq!((view.source_id, view.position, view.render_parameter_index),
+        (tail.parent_entity_id, tail.position, tail.particle_index));
 
     session.reset();
     assert!(session.world_objects().authored_model76().is_empty());

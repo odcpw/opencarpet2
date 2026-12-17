@@ -140,6 +140,10 @@ class CleanLevelExporterTests(unittest.TestCase):
             with self.subTest(index=index):
                 _, record, _ = retail.archive.level(mission)
                 reset = RetailReset(image, retail, mission, 8).capture()
+                # Network starts need the same flight anchor and directional
+                # selectors as the solo renderer, even in alternate banks.
+                modes = reset["presentation.bin"][24:4870:14]
+                self.assertEqual((modes[18], modes[195]), (21, 19))
                 terrain = reset["terrain.bin"]
                 terrains.add(sha256(terrain[65536:2 * 65536]))
                 self.assertEqual(any(terrain[4 * 65536:5 * 65536]), mission.map_type == 2)

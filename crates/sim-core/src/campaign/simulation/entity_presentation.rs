@@ -470,6 +470,18 @@ impl SpriteCandidateSources<'_> {
         // These are live arena occupants, not imported entity rows. Keep
         // constructor particle identities in the MC2 adapter and read poses
         // from the same carriers stepped by the ordinary source scheduler.
+        for arrow in self.arena.objects.authored_class5_archer_children().iter().filter(|arrow| {
+            arrow.active && arrow.drawing_enabled && arrow.control_flags & (ENTITY_DRAW_DISABLED_BIT | 0x21) == 0
+        }) {
+            candidates.push((
+                arrow.source_entity_index,
+                arrow.entity_id,
+                arrow.particle_index,
+                arrow.yaw,
+                arrow.position,
+                arrow.control_flags,
+            ));
+        }
         candidates.extend(
             self.arena
                 .objects
@@ -489,6 +501,18 @@ impl SpriteCandidateSources<'_> {
                     )
                 }),
         );
+        for flyer in self.arena.objects.castle_projectiles().iter().filter(|flyer| {
+            flyer.active && !flyer.drawing_disabled && flyer.control_flags & (ENTITY_DRAW_DISABLED_BIT | 0x21) == 0
+        }) {
+            candidates.push((
+                flyer.source_entity_index,
+                flyer.owner_entity_index,
+                crate::spells::castle::source::CASTLE_PROJECTILE_RENDER_INDEX,
+                flyer.yaw,
+                flyer.position,
+                flyer.control_flags,
+            ));
+        }
         candidates.extend(
             self.arena
                 .objects

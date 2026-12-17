@@ -60,8 +60,10 @@ Xft, Xss and fontconfig.
 
 One player installs the campaign. Everyone else needs a WebGL2 browser
 and a connection to the same trusted LAN or private VPN.
-If an older installation says **Reinstall for PvP**, choose **Reinstall**
-and select the original files again. Your existing profiles and reports stay in place.
+If the launcher says **Reinstall for PvP** or **Reinstall to update PvP sprites**,
+choose **Reinstall** and select your original files again. This rebuilds the
+arena data with the original sprite sizes, directions and animations.
+Your existing profiles and reports stay in place.
 
 1. Choose **Host friends**. Select or enter the host computer's private IPv4
    address. A Tailscale IPv4 address works for friends on the same tailnet.

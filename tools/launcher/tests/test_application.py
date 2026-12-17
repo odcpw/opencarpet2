@@ -49,6 +49,19 @@ class ApplicationInstall(unittest.TestCase):
         self.assertEqual((app / "OpenCarpet2").read_bytes(), b"new")
         self.assertEqual(save.read_text(), "player save")
 
+    def test_upgrade_detects_legacy_pvp_sprite_tables(self):
+        from launcher import needs_pvp_sprite_update
+
+        self.assertFalse(needs_pvp_sprite_update(self.data))
+        path = self.data / "multiplayer/arena/rosters/2/package/presentation.bin"
+        path.parent.mkdir(parents=True)
+        table = bytearray(b"MCV1" + bytes(10716))
+        path.write_bytes(table)
+        self.assertTrue(needs_pvp_sprite_update(self.data))
+        table[24 + 18 * 14] = 21
+        path.write_bytes(table)
+        self.assertFalse(needs_pvp_sprite_update(self.data))
+
     def test_reject_unconfined_receipts(self):
         for path in ("../file", "/file", "private/file", r"\file", r"..\file", "C:file", "C:/file", "file:stream"):
             with self.subTest(path=path):

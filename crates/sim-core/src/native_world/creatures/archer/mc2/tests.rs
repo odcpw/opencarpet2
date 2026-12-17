@@ -220,6 +220,14 @@ fn real_level_one_archers_attack_die_and_advance_their_absence_switch() {
             arrow.active && roots.iter().any(|(handle, _)| handle.source_slot == arrow.parent_entity_index))
         {
             assert_eq!((arrow.source_class, arrow.model, arrow.subspell_index, arrow.particle_index), (9, 13, 250, 195));
+            if arrow.drawing_enabled && arrow.control_flags & 0x421 == 0 {
+                let views = session.campaign_entity_presentations(0).unwrap();
+                let mut sprites = views.iter().filter(|row| row.entity_index == arrow.source_entity_index);
+                let view = sprites.next().expect("live arrow must be published");
+                assert_eq!((view.source_id, view.position, view.yaw), (arrow.entity_id, arrow.position, arrow.yaw));
+                assert_eq!((view.render_parameter_index, view.base_tmap, view.render_mode), (195, 105, 19));
+                assert!(sprites.next().is_none(), "one sprite per arrow");
+            }
             arrows.insert((arrow.source_entity_index, arrow.slot_generation), arrow.entity_id);
         }
         for (parent, child) in take_archer_arrow_launch_receipts() {

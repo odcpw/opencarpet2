@@ -71,8 +71,19 @@
         let castle_ui = crate::SOURCE_SPELL_INDEX_MAP.iter().position(|family| *family == 2).unwrap() as i8;
         frame(&mut campaign, PlayerCommand { opcode: 6, argument_1: castle_ui,
             flags: 0x40, ..Default::default() }, true, None);
-        let mut saw_flyer = campaign.simulation().world_objects().castle_projectiles().iter()
-            .any(|row| row.owner_entity_index == owner);
+        let visible_flyer = |sim: &Mc2Simulation| {
+            let flyer = sim.world_objects().castle_projectiles().iter()
+                .find(|row| row.owner_entity_index == owner && row.active && !row.drawing_disabled)?;
+            sim.campaign_visible_entity_presentations(0).unwrap().into_iter()
+                .find(|sprite| sprite.entity_index == flyer.source_entity_index)
+                .map(|sprite| {
+                    assert_eq!((sprite.source_id, sprite.position, sprite.yaw), (owner, flyer.position, flyer.yaw));
+                    assert_eq!((sprite.render_parameter_index, sprite.selected_tmap, sprite.render_mode), (18, 61, 21));
+                    sprite.position
+                })
+        };
+        let mut flight = Vec::new();
+        flight.extend(visible_flyer(campaign.simulation()));
         // sub_68DE0 queues -cost in manaRegen at the holder's numeric visit;
         // the next player upkeep applies it. A single post-input mana read
         // can precede that source payment even though activation was accepted.
@@ -84,13 +95,15 @@
             campaign.simulation().shared_spells().pickup(holder_slot),
             campaign.simulation().world_objects().castle_projectiles());
         for _ in 0..512 {
-            saw_flyer |= campaign.simulation().world_objects().castle_projectiles().iter()
-                .any(|row| row.owner_entity_index == owner);
+            flight.extend(visible_flyer(campaign.simulation()));
             if campaign.simulation().world_objects().castle_for_owner(owner)
                 .is_some_and(|root| root.level == 1 && root.action == 4) { break; }
             frame(&mut campaign, PlayerCommand::default(), true, None);
         }
-        assert!(saw_flyer, "the paid cast must use the real flyer/root constructor");
+        assert!(flight.windows(2).any(|pair| pair[0] != pair[1]), "Castle must be visible in flight");
+        assert!(!campaign.simulation().campaign_entity_presentations(0).unwrap().iter()
+            .any(|sprite| sprite.source_id == owner && sprite.render_parameter_index == 18),
+            "the player's Castle projectile must disappear after landing");
         let root = *campaign.simulation().world_objects().castle_for_owner(owner)
             .filter(|root| root.level == 1 && root.action == 4).expect("source Castle completes stage one");
         let root_handle = campaign.simulation().source_arena().handle(root.source_entity_index).unwrap();

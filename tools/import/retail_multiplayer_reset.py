@@ -6,6 +6,7 @@ file services and the local inputs for the negotiated network slots.
 """
 from __future__ import annotations
 
+from functools import lru_cache
 import hashlib
 import struct
 from io import BytesIO
@@ -60,6 +61,11 @@ def retail_image(executable):
                     raise ValueError("unknown retail relocation")
                 start += 5 + width
     return image
+
+
+# Every level reads the same 504 texture records during graphics setup.
+# Cache only immutable RNC payloads, never a guest address or map state.
+_decode_texture = lru_cache(maxsize=504)(decompress_rnc)
 
 
 class RetailReset:
@@ -119,13 +125,12 @@ class RetailReset:
         self.write(0xd93c0, retail.buildings)
         self.write(0xda818, retail.spells)
         self.word(0xf6ed0, 0x600000)
-        if participants == 1:
-            # The solo boot pass fills in missing animation dimensions and
-            # render modes from the day texture headers before selecting a map.
-            self.service(0x70bf0, lambda: 0, 0)  # keep the texture streams open
-            self.write(0x600000, self.asset("TMAPS0-0.TAB"))
-            self.word(0xdb73c, 3)
-            self.call(0x71410)
+        # The graphics boot pass reads the shared sprite dimensions and
+        # render modes before either a campaign or a network map is selected.
+        self.service(0x70bf0, lambda: 0, 0)  # keep the texture streams open
+        self.write(0x600000, self.asset("TMAPS0-0.TAB"))
+        self.word(0xdb73c, 3)
+        self.call(0x71410)
         self.word(SETTINGS + 0x22, 1, 1)  # high-detail VGA display defaults
         self.run_block(0x5c22e, 0x5c2a3)
         self.call(0x5c0a0)  # normalize the installed SPELLS.DAT for the game
@@ -217,7 +222,7 @@ class RetailReset:
         header = self.read(source, 18)
         if not header.startswith(b"RNC"):
             return 0
-        data = decompress_rnc(self.read(source, 18 + int.from_bytes(header[8:12], "big")))
+        data = _decode_texture(self.read(source, 18 + int.from_bytes(header[8:12], "big")))
         self.write(dest, data)
         return len(data)
 

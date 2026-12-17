@@ -834,6 +834,32 @@ pub(crate) fn sprite_sources(arena: &SourceArena) -> Vec<(u16, u16, u16, i16, Po
             s.control_flags,
         ));
     }
+    // Typed children occupy their own map slots. Their parent can expire
+    // before the child, so use the identity retained at creation.
+    for s in &arena.objects.model6_spawned_children {
+        if visible(s.active, s.control_flags) {
+            rows.push((
+                s.source_entity_index,
+                s.parent_entity_id,
+                s.particle_index,
+                s.yaw,
+                s.position,
+                s.control_flags,
+            ));
+        }
+    }
+    for s in &arena.objects.model76_tail_spawns {
+        if visible(s.active, s.control_flags) {
+            rows.push((
+                s.source_entity_index,
+                s.parent_entity_id,
+                s.particle_index,
+                0,
+                s.position,
+                s.control_flags,
+            ));
+        }
+    }
     for s in arena
         .objects
         .authored_model13

@@ -4815,7 +4815,7 @@ fn level_two_authored_model6_runs_source_callback_and_spawn_branch() {
             first.shift_rot_x,
             first.shift_rot_y,
         ),
-        (6, 6, 50, 240, 240, 0, 0, 228, 0x0002_0000, 272, 1536)
+        (6, 6, 50, 240, 240, 0, 0, 228, 0x0002_0004, 272, 1536)
     );
     let before_turn = first;
     session.step_outer_turn(PlayerCommand::default(), 0);
@@ -4906,6 +4906,11 @@ fn level_two_authored_model6_runs_source_callback_and_spawn_branch() {
         .expect("spawned child remains live");
     assert_eq!(stepped_child.actual_speed, 124);
     assert!(stepped_child.position.z >= child.position.z);
+    let views = session.campaign_entity_presentations(0).unwrap();
+    let view = views.iter().find(|row| row.entity_index == child.source_entity_index)
+        .expect("a live ground fire child has a separate sprite");
+    assert_eq!((view.source_id, view.position, view.render_parameter_index),
+        (child.parent_entity_id, stepped_child.position, stepped_child.particle_index));
 
     session
         .fixture_world_objects_mut()
@@ -4924,6 +4929,8 @@ fn level_two_authored_model6_runs_source_callback_and_spawn_branch() {
         .expect("expired child remains allocated through its callback pass");
     assert!(!hidden_child.active);
     assert_ne!(hidden_child.control_flags & ENTITY_DRAW_DISABLED_BIT, 0);
+    assert!(!session.campaign_entity_presentations(0).unwrap().iter()
+        .any(|row| row.entity_index == hidden_child.source_entity_index));
     assert!(
         session
             .world_objects()
@@ -5026,7 +5033,11 @@ fn level_two_authored_model6_runs_source_callback_and_spawn_branch() {
         .iter()
         .find(|source| source.source_entity_index == first.source_entity_index)
         .expect("model-6 parent remains allocated through its callback pass");
-    assert!(!hidden_parent.active);
+    // Shared effects hide on expiry and release the slot at the next sweep.
+    assert!(hidden_parent.active);
+    assert_ne!(hidden_parent.control_flags & ENTITY_DRAW_DISABLED_BIT, 0);
+    assert!(!session.campaign_entity_presentations(0).unwrap().iter()
+        .any(|row| row.entity_index == first.source_entity_index));
     assert_eq!(hidden_parent.phase, parent_phase_before.wrapping_add(1));
     session.step_outer_turn(PlayerCommand::default(), 0);
     assert!(
