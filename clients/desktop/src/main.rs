@@ -46,10 +46,18 @@ use crate::sdl::{
 };
 use crate::sim::Runtime;
 
+fn is_player_root(path: &Path) -> bool {
+    // Packaged players ship the game manifest. A standalone engine checkout
+    // can run authored worlds without any campaign or retail data.
+    path.join("games/mc2/game-manifest.json").is_file()
+        || (path.join("crates/sim-core/Cargo.toml").is_file()
+            && path.join("clients/desktop/Cargo.toml").is_file())
+}
+
 fn find_repo_root() -> Result<PathBuf, String> {
     if let Ok(explicit) = env::var("MC_REPO_ROOT") {
         let p = PathBuf::from(explicit);
-        if p.join("games/mc2/game-manifest.json").is_file() {
+        if is_player_root(&p) {
             return Ok(p);
         }
     }
@@ -71,11 +79,11 @@ fn find_repo_root() -> Result<PathBuf, String> {
     #[cfg(debug_assertions)]
     candidates.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."));
     for c in candidates {
-        if c.join("games/mc2/game-manifest.json").is_file() {
+        if is_player_root(&c) {
             return Ok(c);
         }
     }
-    Err("Could not locate Magic Carpet II repository root (set MC_REPO_ROOT)".into())
+    Err("Could not locate the player root (set MC_REPO_ROOT)".into())
 }
 
 fn main() {

@@ -1,5 +1,7 @@
 import { LocalFrontend, frontendReply } from './original-local-frontend';
 import { LocalAudio } from './original-local-audio';
+import { LocalSpeech } from './original-local-speech';
+import type { SpeechSegment } from './original-speech';
 import { decodeRenderPublication } from './render-publication';
 import { OriginalWasi, parseLayout, type Layout, type MissionInputs } from './original-wasi';
 
@@ -13,7 +15,7 @@ type Identity = {
   active_runtime_flow?: { bound_level_id: string };
   player_preferences?: { preferences?: { keys?: string[]; sound_volume?: number; music_volume?: number; sound_enabled?: boolean; music_enabled?: boolean; speech_enabled?: boolean } };
   frontend_media?: { campaign_return?: { phase: string; cutscene_id?: number } };
-  campaign_menu?: { phase: string; selected_level_id?: string; briefing_speech?: {track: number} };
+  campaign_menu?: { phase: string; selected_level_id?: string; briefing_speech?: SpeechSegment };
   display_settings?: { reflections: boolean; top_bar?: boolean; minimap?: boolean; flat_shading?: boolean; sky?: boolean; shadows?: boolean; viewport_size?: number };
   source_player_names_visible?: boolean;
 };
@@ -67,9 +69,11 @@ export class OriginalLocalRuntime {
   private revision = 0;
   private active = 0;
   private audio: LocalAudio;
+  private readonly speech: LocalSpeech;
   constructor(private readonly core: OriginalWasi, private readonly inputs: MissionInputs,
-    private readonly textureSizes: Map<number, number>) {
+    private readonly textureSizes: Map<number, number>, private readonly discSpeech = false) {
     this.audio = new LocalAudio(core, inputs.layouts);
+    this.speech = new LocalSpeech(core);
     const scratch = core.scratch(8);
     core.call('mc_game_runtime_create_v1', scratch);
     this.handle = core.view().getBigUint64(scratch, true);
@@ -80,6 +84,10 @@ export class OriginalLocalRuntime {
     this.refreshIdentity();
     if (inputs.levels) {
       core.call('mc_game_runtime_cancel_loading_v1', this.handle, this.outer);
+      this.refreshIdentity();
+      // F4 and the other native audio preferences write to the in-memory WASI profile.
+      core.send('mc_game_runtime_preferences_command_json_v1', [this.handle, this.outer],
+        { operation: 'install', profile_dir: '/profile' });
       this.refreshIdentity();
       if (core.has('mc_browser_frontend_open')) this.frontend = new LocalFrontend(core, inputs);
       if (inputs.media) {
@@ -125,6 +133,7 @@ export class OriginalLocalRuntime {
     core.call('mc_game_runtime_resume_v1', this.handle, this.outer);
     this.refreshIdentity();
     this.revision++;
+    this.speech.reset();
     this.clockRemainder = 0; this.lastMenu = null; this.drawReady = false;
     this.input = { ...neutral }; this.controls = [];
     if (this.active) this.audio.bind('env' + this.active);
@@ -138,6 +147,10 @@ export class OriginalLocalRuntime {
   private get generation(): bigint { return BigInt(this.identity.session!.generation); }
   private get tick(): bigint { return BigInt(this.identity.session!.tick); }
   private get paused(): boolean { return this.identity.mode === 'paused'; }
+  private get speechAvailable(): boolean {
+    // Bonus missions can reuse earlier tracks. The mission number is not a CD index.
+    return !!this.inputs.levels && this.speech.available && (this.discSpeech || this.active <= 5);
+  }
   private get native(): [bigint, bigint, bigint] { return [this.handle, this.generation, this.tick]; }
   private get guarded(): [bigint, bigint, bigint, bigint] { return [this.handle, this.outer, this.generation, this.tick]; }
 
@@ -148,7 +161,8 @@ export class OriginalLocalRuntime {
       ...(this.inputs.levels ? { mission_number: this.active, settings: this.identity.player_preferences?.preferences,
         return_clip: this.identity.frontend_media?.campaign_return?.cutscene_id, can_play_intro: true, visual_pack: false } : {}),
       renderer: 'geometry', preference_keys: this.identity.player_preferences?.preferences?.keys ?? [],
-      speech_available: false, has_save: false };
+      speech_available: this.speechAvailable, speech_enabled: this.identity.player_preferences?.preferences?.speech_enabled,
+      has_save: false };
   }
 
   private snapshot(name: string, args: (number | bigint)[], layout: Layout) {
@@ -308,7 +322,8 @@ export class OriginalLocalRuntime {
       viewport_size: this.identity.display_settings?.viewport_size ?? 40,
       source_player_names_visible: this.identity.source_player_names_visible !== false,
       ...(this.identity.source_player_names_visible !== false ? { wizard_entities: this.wizardEntities() } : {}),
-      speech_available: false,
+      speech_available: this.speechAvailable, speech_enabled: preferences?.speech_enabled,
+      objective_speech: this.speechAvailable ? this.speech.events(this.handle, this.generation, observed.effect_head) : [],
     }));
     const packet = new Uint8Array(16 + frame.length + state.length + observation.length);
     const header = new DataView(packet.buffer);
@@ -357,11 +372,14 @@ export class OriginalLocalRuntime {
         this.refreshIdentity();
         this.core.call('mc_game_runtime_show_new_game_map_v1', this.handle, this.outer);
         break;
+      case 'speech_complete':
+        this.speech.complete(String(value.generation), String(value.event_sequence));
+        return;
       case 'audio_complete':
         if (!this.identity.session || String(value.generation) !== this.generation.toString()) return;
         this.audio.complete(this.handle, BigInt(String(value.generation)), Number(value.voice), BigInt(String(value.event_sequence)));
         return;
-      case 'toggle_help': case 'toggle_flight_assistance': case 'toggle_sound': case 'toggle_music':
+      case 'toggle_help': case 'toggle_flight_assistance': case 'toggle_sound': case 'toggle_music': case 'toggle_speech':
       case 'toggle_reflections': case 'toggle_sky': case 'toggle_shadows': case 'toggle_dynamic_lighting':
       case 'source_brightness': {
         const session = this.identity.session;
@@ -370,6 +388,7 @@ export class OriginalLocalRuntime {
         const command = action === 'help' ? { operation: 'source_help_mode' }
           : action === 'flight_assistance' ? { operation: 'source_flight_assistance' }
           : value.action === 'source_brightness' ? { operation: 'source_brightness', action: 'cycle' }
+          : action === 'speech' ? { operation: 'source_audio', action, speech_available: this.speechAvailable }
           : { operation: action === 'music' || action === 'sound' ? 'source_audio' : 'source_graphics', action };
         this.core.send('mc_game_runtime_preferences_command_json_v1', [this.handle, this.outer], {
           ...command, session_guard: { session_id: session.session_id, generation: session.generation, expected_tick: session.tick },
@@ -475,7 +494,7 @@ export class OriginalLocalRuntime {
     const {phase, level_id, settings, asset_revision, paused} = this.status();
     const cue = this.identity.campaign_menu?.briefing_speech;
     const briefing = phase === 'mission_select' && settings?.sound_enabled !== false &&
-      settings?.speech_enabled !== false && cue && cue.track <= 5 ? cue.track : undefined;
+      settings?.speech_enabled !== false && cue && (this.discSpeech || cue.track <= 5) ? cue : undefined;
     return frontendReply(frame.body, { briefing, soundVolume: settings?.sound_volume, phase, level_id, paused, asset_revision, running: this.running,
       command: frame.command, music: settings?.music_enabled, volume: settings?.music_volume });
   }

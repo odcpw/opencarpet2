@@ -61,3 +61,23 @@ test('muting sound or changing mission stops speech and prevents stale replay', 
     assert.equal(ctx.sources.length, 2);
   } finally { globalThis.fetch = previous; }
 });
+
+test('slow static audio only ducks at playback and a superseded line never starts', async () => {
+  const ctx = new Context(), actions: string[] = [], requests: {signal: AbortSignal; finish: () => void}[] = [];
+  const player = new OriginalSpeech('', () => ctx as unknown as AudioContext,
+    action => actions.push(action), undefined, undefined,
+    (_, signal) => new Promise(resolve => requests.push({signal, finish: () => resolve(new Response('clip'))})));
+  player.update([cue], 1, true, 127);
+  assert.equal(actions.includes('duck'), false);
+  player.update([{...cue, sequence: '35'}], 1, true, 127);
+  assert.equal(requests[0]!.signal.aborted, true);
+  requests[0]!.finish(); await flush();
+  assert.equal(actions.includes('duck'), false);
+  assert.equal(ctx.sources.length, 0);
+  requests[1]!.finish(); await flush();
+  assert.equal(ctx.sources.length, 1);
+  assert.equal(ctx.sources[0]!.starts, 1);
+  assert.equal(actions.at(-1), 'duck');
+  ctx.sources[0]!.onended!();
+  assert.equal(actions.at(-1), 'restore');
+});

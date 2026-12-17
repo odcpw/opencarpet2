@@ -32,7 +32,8 @@ export class OriginalGameplayAudio {
     makeContext: () => AudioContext = () => new AudioContext(),
     output: (context: AudioContext) => AudioNode = context => context.destination,
     onStop?: () => void, request: typeof fetch = fetch) {
-    this.request = request;
+    // Browser fetch checks its receiver. Never invoke it as a method of the mixer.
+    this.request = (input, init) => request(input, init);
     this.onStop = onStop;
     this.output = output;
     this.api = api; this.complete = complete; this.makeContext = makeContext;

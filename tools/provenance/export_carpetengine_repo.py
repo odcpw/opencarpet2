@@ -89,8 +89,9 @@ target/release/sim_ai_eval eval --mod-dir mods/neural-wizards --episodes 8 --see
 ## Testing the preview
 
 Run `python3 tools/provenance/check_public.py` for the checks that run on a
-fresh checkout. The broader compatibility suite still requires game data
-and development fixtures. See the release notes for known test failures.
+fresh checkout. Maintainers with game data and development fixtures can
+run `python3 tools/provenance/check_public.py --compatibility` for the full
+workspace and browser suites. See the release notes for known test failures.
 
 Code is licensed **MIT OR Apache-2.0**. The sample games use original assets.
 The [asset manifest](tools/provenance/public-asset-manifest.json) records

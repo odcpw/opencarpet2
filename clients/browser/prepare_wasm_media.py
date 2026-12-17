@@ -54,12 +54,30 @@ def briefing(speech, menu, folder):
     number = cue["track"]
     if not 1 <= number <= 5 or cue["segment"] != 0:
         raise ValueError("unexpected campaign speech")
-    audio = speech.segment(number, cue["start_ms"], cue["length_ms"])
+    encode_speech(speech.segment(number, cue["start_ms"], cue["length_ms"]), folder / f"briefing{number}.mp3")
+
+
+def encode_speech(audio, target):
     sp.run(
-        ff("-i", "pipe:0", "-ac", 1, "-b:a", "96k", folder / f"briefing{number}.mp3"),
+        ff("-i", "pipe:0", "-ac", 1, "-b:a", "96k", target),
         input=audio,
         check=True,
     )
+
+
+def objective_clips(speech, folder):
+    # Use the same CD table and millisecond truncation as objective_speech.rs.
+    table = Path(__file__).resolve().parents[2] / "crates/sim-core/src/campaign/mc2_speech_tracks.tsv"
+    rows = (line for line in table.read_text().splitlines() if line and not line.startswith("#"))
+    for track in range(1, 6):
+        values = list(map(int, next(rows).split()))
+        if len(values) != 21 or values[0] != track:
+            raise ValueError("unexpected demo speech table")
+        for segment in range(1, 10):
+            start, length = values[1 + 2 * segment:3 + 2 * segment]
+            if length:
+                audio = speech.segment(track, int(start * 13.33333333333), int(length * 13.33333333333))
+                encode_speech(audio, folder / f"speech{track}-{segment}.mp3")
 
 
 def clip(n, media, music, target, temporary, returning, speech):
@@ -332,6 +350,8 @@ def prepare(root, score, lib, out):
     music = OriginalMedia(score / "frontend/media")
     out.mkdir(parents=True, exist_ok=True)
     soundtrack(root, score, music, out)
+    speech = SpeechCache(root / "frontend/speech")
+    objective_clips(speech, out)
     with tempfile.TemporaryDirectory(dir=out.parent) as temp:
         for name in ("intro", "cut1"):
             native = Native(lib, packages, start_at_title=True)
@@ -343,7 +363,7 @@ def prepare(root, score, lib, out):
                     out,
                     Path(temp) / "clip.mp4",
                     name == "cut1",
-                    SpeechCache(root / "frontend/speech"),
+                    speech,
                 )
             finally:
                 native.close()

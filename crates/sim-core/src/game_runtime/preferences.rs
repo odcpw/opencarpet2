@@ -427,8 +427,11 @@ impl PreferenceStore {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
         let bytes = serde_json::to_vec_pretty(preferences).map_err(|error| error.to_string())?;
         let mut candidate = None;
+        // WASI has no process IDs. Exclusive creation and the suffix still
+        // protect each temporary file in the browser's private profile.
+        let writer = if cfg!(target_os = "wasi") { 0 } else { std::process::id() };
         for suffix in 0..128 {
-            let temp = parent.join(format!(".player-preferences-{}-{suffix}.tmp", std::process::id()));
+            let temp = parent.join(format!(".player-preferences-{writer}-{suffix}.tmp"));
             match OpenOptions::new().write(true).create_new(true).open(&temp) {
                 Ok(file) => { candidate = Some((temp, file)); break; }
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}

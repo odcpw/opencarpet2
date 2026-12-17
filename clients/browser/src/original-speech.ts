@@ -1,7 +1,9 @@
 /** Playback of native-selected objective CD segments, independent of frame rate. */
-export interface ObjectiveSpeechCue {
-  generation: string; sequence: string; track: number; segment: number;
-  start_ms: number; length_ms: number; duck: boolean;
+export interface SpeechSegment {
+  track: number; segment: number; start_ms: number; length_ms: number;
+}
+export interface ObjectiveSpeechCue extends SpeechSegment {
+  generation: string; sequence: string; duck: boolean;
 }
 
 type DuckAction = 'duck' | 'restore' | 'reset';
@@ -18,9 +20,12 @@ export class OriginalSpeech {
   private readonly complete: (cue: ObjectiveSpeechCue) => void;
 
   private readonly output: (context: AudioContext) => AudioNode;
+  private readonly load?: (cue: ObjectiveSpeechCue, signal: AbortSignal) => Promise<Response>;
   constructor(api: string, context: () => AudioContext | null, mix: (action: DuckAction) => void,
     complete: (cue: ObjectiveSpeechCue) => void = () => {},
-    output: (context: AudioContext) => AudioNode = context => context.destination) {
+    output: (context: AudioContext) => AudioNode = context => context.destination,
+    load?: (cue: ObjectiveSpeechCue, signal: AbortSignal) => Promise<Response>) {
+    this.load = load;
     this.output = output;
     this.api = api; this.context = context; this.mix = mix; this.complete = complete;
   }
@@ -71,7 +76,6 @@ export class OriginalSpeech {
     this.stop();
     const owner: SpeechVoice = { cue, source: null, gain: null, abort: new AbortController() };
     this.active = owner;
-    if (cue.duck) this.mix('duck');
     void this.play(cue, revision, owner);
   }
 
@@ -80,8 +84,11 @@ export class OriginalSpeech {
       const context = this.context();
       if (!context || context.state !== 'running') throw new Error('Speech requires a player gesture');
       const query = new URLSearchParams({ generation: cue.generation, sequence: cue.sequence, revision: String(revision) });
-      const response = await fetch(`${this.api}/assets/objective-speech?${query}`, {
-        signal: AbortSignal.any([owner.abort.signal, AbortSignal.timeout(15000)]) });
+      // A static clip stays relevant until a new cue, mute or mission change
+      // cancels it. Only the live bridge request has a session timeout.
+      const response = await (this.load ? this.load(cue, owner.abort.signal)
+        : fetch(`${this.api}/assets/objective-speech?${query}`, {
+          signal: AbortSignal.any([owner.abort.signal, AbortSignal.timeout(15000)]) }));
       if (!response.ok) throw new Error('Native objective speech segment unavailable');
       const buffer = await context.decodeAudioData(await response.arrayBuffer());
       if (this.active !== owner || this.revision !== revision) return;
@@ -93,9 +100,14 @@ export class OriginalSpeech {
         source.disconnect(); gain.disconnect();
         if (this.active === owner) { this.active = null; if (cue.duck) this.mix('restore'); this.complete(cue); }
       };
+      if (cue.duck) this.mix('duck');
       source.start();
     } catch (error) {
-      if (this.active === owner) { this.active = null; if (cue.duck) this.mix('restore'); this.complete(cue); }
+      if (this.active === owner) {
+        this.active = null;
+        if (owner.source && cue.duck) this.mix('restore');
+        this.complete(cue);
+      }
       if (!owner.abort.signal.aborted) console.error('Original objective speech:', error);
     }
   }

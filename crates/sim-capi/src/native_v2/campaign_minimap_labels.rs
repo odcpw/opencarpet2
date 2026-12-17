@@ -190,7 +190,7 @@ mod tests {
                 reset.entities()[usize::from(reset.state.entity_index)].max_mana,
                 1000
             );
-            assert_eq!(reset.entities()[38].max_mana, 1800);
+            assert_eq!(reset.entities()[38].max_mana, 10_000);
             reset.step_outer_turn(
                 PlayerCommand {
                     opcode: 6,
@@ -213,7 +213,7 @@ mod tests {
             }))
         })
         .unwrap();
-        super::super::tests::fund_level2_status_labels(handle, 1800, group1_produced);
+        super::super::tests::fund_level2_status_labels(handle, 10_000, group1_produced);
         let active_tick = campaign_abi::with_campaign_session_mut(handle, |session| {
             let CampaignSessionKind::Campaign { reset, .. } = &mut session.kind else {
                 unreachable!()

@@ -1,11 +1,12 @@
 import { drawConnectionError } from './crash-overlay';
 import type { GamepadPoller } from './gamepad';
+import type { SpeechSegment } from './original-speech';
 /** Browser transport for the desktop-owned 640x480 frontend compositor. */
 type PointerInput = { type: 'move' | 'down' | 'up'; x: number; y: number; button?: 1 | 3 };
 type FrontendEvent = PointerInput | { type: 'navigate'; dx: number; dy: number } | { type: 'click_cursor'; button: 1 | 3 } | { type: 'key'; code: number } | { type: 'text'; text: string } | { type: 'wheel'; dy: number };
 type MapPatch = { dx: number; dy: number; keyframe: boolean; rgba?: string };
 export interface NativeFrontendReply {
-  briefing?: number; soundVolume?: number; command?: number; music?: boolean; volume?: number;
+  briefing?: SpeechSegment; soundVolume?: number; command?: number; music?: boolean; volume?: number;
   phase?: string; running?: boolean; paused?: boolean; abandon_open?: boolean;
   asset_revision?: number | null; level_id?: string | null;
   frontend?: { rgba?: Uint8ClampedArray<ArrayBuffer>; sound?: Uint8Array<ArrayBuffer>; idle?: boolean; png?: string; map?: MapPatch; x: number; y: number; pcm?: string; quit?: boolean };
@@ -138,10 +139,11 @@ export class NativeFrontend {
     for (const node of this.audioNodes) { try { node.stop(); } catch {} }
     this.audioNodes.clear(); this.audioNext = 0;
   }
-  error(message: string): void {
+  error(message: string, campaign = false): void {
     this.hide();
     this.canvas.hidden = false;
-    drawConnectionError(this.ctx, message);
+    this.canvas.dataset.phase = 'error';
+    drawConnectionError(this.ctx, message, campaign);
     this.quit = true; this.active = true;
   }
   private audio(bytes: Uint8Array<ArrayBuffer>): void {

@@ -2,11 +2,11 @@
 
 A tribute to Bullfrog’s *Magic Carpet II*, powered by [CarpetEngine](https://github.com/odcpw/carpetengine).
 
-[Play now](https://opencarpet2.fly/play/) · [Multiplayer demo](https://opencarpet2.fly/#multiplayer) · [Desktop downloads](https://github.com/odcpw/opencarpet2/releases/tag/v0.1.0) · [Watch the trailer](https://opencarpet2.fly/) · [Explore Living World](https://opencarpet2.fly/#biomes)
+[Play now](https://opencarpet2.fly/play/) · [Multiplayer demo](https://opencarpet2.fly/#multiplayer) · [Desktop downloads](https://github.com/odcpw/opencarpet2/releases/tag/v0.1.1) · [Watch the trailer](https://opencarpet2.fly/) · [Explore Living World](https://opencarpet2.fly/#biomes)
 
 ## Choose how to play
 
-- **Browser demo** — Play the first five missions in WebAssembly. Solo runs on your computer. Our public multiplayer server hosts those five missions in co-op and the first five original PvP maps.
+- **Browser demo** — Play the first five missions in WebAssembly. Solo runs on your computer. Closing or reloading the tab ends your session. Our public multiplayer server hosts those five missions in co-op and the first five original PvP maps.
 - **Full campaign** — [Choose your game folder](https://opencarpet2.fly/play/?folder=1) to play all 30 missions with your English CD or GOG installation. Your files stay on your device. Browser progress is temporary. Use the desktop launcher for persistent saves and offline play.
 - **Full multiplayer** — Choose **Host friends** in the desktop launcher. The host runs the game on their own computer and shares a private invitation. Friends join in their browsers on a trusted LAN or VPN. Only the host needs the game files.
 

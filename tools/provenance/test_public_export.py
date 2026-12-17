@@ -78,6 +78,21 @@ class PublicExport(unittest.TestCase):
             public.export(self.lab, output, pages_workflow=self.lab / ".github/workflows/site.yml")
         self.assertFalse(output.exists())
 
+    def test_unreviewed_desktop_workflow_cannot_be_added(self):
+        output = self.root / "candidate"
+        with self.assertRaisesRegex(ValueError, "reviewed public workflow"):
+            public.export(self.lab, output, desktop_workflow=self.lab / ".github/workflows/site.yml")
+        self.assertFalse(output.exists())
+
+    def test_explicit_desktop_and_pages_workflows(self):
+        output = self.root / "candidate"
+        source = Path(__file__).resolve().parents[2]
+        pages, desktop = public.PAGES_WORKFLOW, public.DESKTOP_WORKFLOW
+        public.export(self.lab, output, pages_workflow=source / pages, desktop_workflow=source / desktop)
+        self.assertEqual({p.relative_to(output) for p in (output / pages.parent).iterdir()}, {pages, desktop})
+        for path in (pages, desktop):
+            self.assertEqual((output / path).read_bytes(), (source / path).read_bytes())
+
     def test_refuses_existing_checkout(self):
         output = self.root / "existing"
         output.mkdir()

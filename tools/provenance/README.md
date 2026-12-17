@@ -6,10 +6,22 @@ changes, links, submodules, generated output, private data, the website and the
 previous history. Each candidate has one commit and no remote. Review the result
 before creating a release or configuring a remote.
 
-For the live OpenCarpet2 repository, pass
-`--pages-workflow .github/workflows/pages.yml` to `export_public_repo.py`.
-The file must match the reviewed deployment workflow. No other workflow
-is copied. CarpetEngine has no site deployment.
+For the live OpenCarpet2 repository, pass both
+`--pages-workflow .github/workflows/pages.yml` and
+`--desktop-workflow .github/workflows/desktop.yml` to `export_public_repo.py`.
+Each file must match its reviewed digest. The exporter excludes all other
+workflows. CarpetEngine has no site deployment.
+
+For updates, review the tree difference against public main. Apply the
+approved tree as one new commit on that branch and keep the published
+tags intact. Build all four downloads from the same new tag. Once the
+release is available, run the **Verify published desktop downloads**
+workflow on that tag. It verifies the archive and embedded revision on
+each target OS, launches SDL with virtual devices and plays the original
+Salt Meadow sample. It needs no retail files. Check input, sound devices,
+desktop integration and installation with a local campaign separately.
+The Pages workflow checks the download links and checksums are available
+before deploying the site.
 
 ## Rehearse a cut
 
@@ -68,8 +80,10 @@ cargo test --locked -p sim-session -p sim-definition -p sim-net -p sim-lobby
 cargo test --locked -p sim-core --test game_definition_v1 independent_
 ```
 
-Record the full workspace results separately with
-`cargo test --locked --workspace --no-fail-fast`. Several compatibility suites
+Record the full workspace and browser results separately with
+`python3 tools/provenance/check_public.py --compatibility`. This runs both
+suites, reports missing inputs and returns failure if either suite fails.
+Several compatibility suites
 still require owner-only campaign packages or development fixtures. Investigate
 assertions independently of missing inputs. Keep private fixtures out of Git.
 

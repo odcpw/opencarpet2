@@ -88,10 +88,11 @@ can use the hub and see its feedback. Hosted profiles and reports live under
 
 ## Flight menu
 
-Press **F10** for graphics, aspect ratio, resolution and recording. In a
-shared game the other pilots keep flying while your menu is open. Press
-**Esc** or click **×** to return to flight. The backtick key opens the
-**Console** tab directly. The **Missions** tab is available in solo play.
+In the browser player, press **F10** for **Controls**. Choose your graphics,
+aspect ratio and resolution here. Solo play also offers cheats. Press the
+backtick key to open **Console** directly. Pick missions on the campaign map.
+In a shared game the other pilots keep flying while your menu is open.
+Press **Esc** or click **×** to return to flight.
 
 ## Recording your flight
 
@@ -119,8 +120,11 @@ line with the project after checking its contents, including any screenshot.
 Reports stay local until you choose to share them.
 
 Use **Verify files** to check the installed campaign. **Reinstall** keeps your
-profiles and reports. Browser and desktop have separate saves. The same private directory
-holds your campaign, profiles, reports and the latest session log, player.log.
+profiles and reports. The launcher's local browser player and native desktop
+player keep separate saves. On the public website, closing or reloading the
+tab ends your campaign, even if you selected your own game folder.
+The launcher stores your campaign, profiles, reports and the latest session
+log, player.log, in the private directory for your system.
 
 - Windows uses `%LOCALAPPDATA%\opencarpet2\private`.
 - macOS uses `~/Library/Application Support/opencarpet2/private`.

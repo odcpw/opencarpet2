@@ -184,10 +184,11 @@ export class TributeWorldRenderer {
     canvas: HTMLCanvasElement, apiBase = '/original-api', voxel = false, tracker?: AssetProgressTracker,
     loadArt?: (world: WorldAssetManifest, blob: Uint8Array, maxTextureSize: number,
       onTerrain?: (tiles: NonNullable<LivingWorldArt['terrainPbr']>) => void) => Promise<LivingWorldArt | undefined>,
-    localBlob?: ArrayBuffer,
+    localBlob?: ArrayBuffer, localManifest?: ArrayBuffer,
   ): Promise<TributeWorldRenderer> {
     tracker?.setStage('Downloading mission terrain…');
-    const materials = fetch(`${apiBase}/world-assets/manifest?frames=base`, { signal: AbortSignal.timeout(15000) })
+    const materials = (localManifest ? Promise.resolve(new Response(localManifest))
+      : fetch(`${apiBase}/world-assets/manifest?frames=base`, { signal: AbortSignal.timeout(15000) }))
       .then(async response => {
         if (!response.ok) throw new Error(`Failed to load world-assets manifest (${response.status})`);
         const manifest = await response.json() as WorldAssetManifest;

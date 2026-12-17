@@ -1,7 +1,8 @@
 import { primeFlightMaterials } from './tribute/flight-materials';
 import { chooseOwner, entries, missionChanges, ownerMultiplayer } from './owner-campaign';
+import { speechWave } from './owner-speech';
 import { readFrontend } from './original-local-frontend';
-import { staticCampaign, demoRoot, playOpening } from './static-campaign';
+import { staticCampaign, demoRoot, playOpening, startOpening, meter, saveData } from './static-campaign';
 import { LivingAmbience } from './tribute/living-ambience';
 import { FlightMix, installFlightRecorder } from './flight-recorder';
 import { MouseCastInput, OriginalStream } from './original-stream';
@@ -68,7 +69,7 @@ if (launcherOrigin) {
     sessionStorage.setItem('carpet-launcher', launcher.origin);
 }
 const owner = staticCampaign && launchParams.has('folder') ? await chooseOwner() : undefined;
-const gameRequest = localRuntime ? createLocalGameClient(staticCampaign ? demoRoot + '/' : undefined, owner) : fetch;
+
 const worldStateDecoder = new TextDecoder('utf-8', { fatal: true });
 const rawVisualMode = launchParams.get('visual') ?? (hubCampaign || staticCampaign ? 'tribute' : null);
 const visualMode = rawVisualMode ? (normalizeVisualPreset(rawVisualMode) ?? rawVisualMode) : 'repainted';
@@ -76,6 +77,20 @@ const voxelRequested = visualMode === 'voxel';
 const indexedRequested = !staticCampaign && (visualMode === 'original' || visualMode === 'classic');
 let artMode: 'upscaled' | 'repainted' | undefined = visualMode === 'upscaled' || visualMode === 'repainted' ? visualMode : undefined;
 let tributeRequested = visualMode === 'tribute';
+let preparedArt: { mission: number; files: Map<string, ArrayBuffer> } | undefined;
+const gameRequest = localRuntime ? createLocalGameClient(staticCampaign ? demoRoot + '/' : undefined, owner,
+  staticCampaign ? {
+    living: () => tributeRequested || voxelRequested,
+    plan: () => {
+      return {
+        living: tributeRequested || voxelRequested,
+        sizes: JSON.parse(document.getElementById('campaign-sizes')?.textContent || '{}'),
+        saveData: saveData(),
+      };
+    },
+    progress: transfer => meter?.progress(transfer),
+    art: art => { preparedArt = { mission: art.mission, files: new Map(art.files) }; },
+  } : undefined) : fetch;
 let livingHud = tributeRequested && launchParams.get('hud') !== 'classic';
 document.body.toggleAttribute('data-living-hud', livingHud);
 const modernRequested = !localRuntime && visualMode === 'modern';
@@ -146,7 +161,7 @@ const updateBootProgress = (title: string, snap: AssetProgressSnapshot): void =>
     : 'Preparing assets…';
   showBootLoading(title, snap.stage, pct, meta);
 };
-const hideBootLoading = (): void => { bootOverlay.hidden = true; };
+const hideBootLoading = (): void => { meter?.hide(); bootOverlay.hidden = true; };
 const spellCursor = element('spell-cursor');
 const curtain = element('curtain'), message = element('message');
 const saveLoading = element('save-loading');
@@ -479,7 +494,7 @@ const feedbackOptions = {
   onClose: () => {
     if (!restoreNativeAfterFeedback) return;
     restoreNativeAfterFeedback = false;
-    if (lastFeedbackError !== null) nativeFrontend.error(latestFeedbackStatus?.error || lastFeedbackError);
+    if (lastFeedbackError !== null) nativeFrontend.error(latestFeedbackStatus?.error || lastFeedbackError, staticCampaign);
     else nativeFrontend.show();
   },
 };
@@ -754,7 +769,12 @@ const objectiveSpeech = new OriginalSpeech(API, () => gameplayAudio.audioContext
 }, cue => {
   void post('/control', { action: 'speech_complete', generation: cue.generation,
     event_sequence: cue.sequence }).catch(error => console.error('Objective speech completion:', error));
-}, flightMix?.output);
+}, flightMix?.output, staticCampaign ? async (cue, signal) => {
+  if (owner?.speech) return new Response(speechWave(owner.speech, cue));
+  if (cue.track > 5) throw new Error('This voice track requires the original disc audio');
+  const name = cue.segment === 0 ? 'briefing' + cue.track : 'speech' + cue.track + '-' + cue.segment;
+  return fetch(demoRoot + '/' + name + '.mp3', { signal });
+} : undefined);
 
 function setHint(text: string, controls = false): void {
   const hint = element('hint');
@@ -1047,7 +1067,7 @@ let cachedFeedbackStatusRequest = 0;
 async function readStatus(timeout = localRuntime ? 180000 : 10000): Promise<BridgeStatus> {
   const request = ++feedbackStatusRequest;
   const status = await responseJson<BridgeStatus>(await gameRequest(API + '/status' + slotSuffix('?'), { cache: 'no-store',
-    signal: AbortSignal.timeout(timeout) }));
+    signal: staticCampaign && request === 1 ? undefined : AbortSignal.timeout(timeout) }));
   if (request > cachedFeedbackStatusRequest) {
     cachedFeedbackStatusRequest = request;
     latestFeedbackStatus = status;
@@ -1265,7 +1285,7 @@ function post(path: string, fields: Record<string, unknown>): Promise<Record<str
       try {
         response = (path === '/control' && stream?.active ? await stream.control(JSON.parse(body), timeout) : undefined)
           ?? await gameRequest(API + path + slotSuffix('?'), { method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body, signal: AbortSignal.timeout(timeout) });
+            body, signal: staticCampaign && fields.action === 'start_mission' ? undefined : AbortSignal.timeout(timeout) });
       }
       catch (error) { networkError = error; continue; }
       const value = await responseJson<Record<string, unknown>>(response);
@@ -1278,6 +1298,7 @@ function post(path: string, fields: Record<string, unknown>): Promise<Record<str
 }
 
 let briefingVoice: HTMLAudioElement | undefined;
+let briefingTrack: number | undefined;
 async function nativeFrontendChanged(reply: NativeFrontendReply): Promise<void> {
   if (!nativeMode || leavingPage) return;
   if (staticCampaign) {
@@ -1289,14 +1310,24 @@ async function nativeFrontendChanged(reply: NativeFrontendReply): Promise<void> 
       void titleMusic.play().catch(() => {});
     }
     const cue = reply.command === 6 ? undefined : reply.briefing;
-    const url = cue ? demoRoot + '/briefing' + cue + '.mp3' : undefined;
-    if (url !== briefingVoice?.getAttribute('src')) {
+    if (cue?.track !== briefingTrack) {
       briefingVoice?.pause();
-      briefingVoice = url ? new Audio(url) : undefined;
-      void briefingVoice?.play().catch(() => {});
+      if (briefingVoice?.src.startsWith('blob:')) URL.revokeObjectURL(briefingVoice.src);
+      briefingTrack = cue?.track;
+      briefingVoice = undefined;
+      if (cue) {
+        const url = owner?.speech ? URL.createObjectURL(speechWave(owner.speech, cue))
+          : demoRoot + '/briefing' + cue.track + '.mp3';
+        briefingVoice = new Audio(url);
+        void briefingVoice.play().catch(error => {
+          if (error.name !== 'AbortError') console.error('Campaign briefing:', error);
+        });
+      }
     }
     if (briefingVoice) briefingVoice.volume = (reply.soundVolume ?? 127) / 127;
-    if (music) titleMusic.volume = (reply.volume ?? 127) / 127 * (briefingVoice && !briefingVoice.paused ? 0.38 : 1);
+    const speaking = briefingVoice && !briefingVoice.paused && briefingVoice.currentTime > 0 &&
+      briefingVoice.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA;
+    if (music) titleMusic.volume = (reply.volume ?? 127) / 127 * (speaking ? 0.38 : 1);
     else { titleMusicButton.hidden = true; titleMusic.pause(); }
     if (reply.command === 1 || reply.command === 7) {
       nativeFrontend.hide();
@@ -1310,17 +1341,25 @@ async function nativeFrontendChanged(reply: NativeFrontendReply): Promise<void> 
       return;
     }
     if (reply.command === 6) {
+      // Pausing alone can leave the entire title track downloading.
+      titleMusic.removeAttribute('src');
+      titleMusic.load();
       // Rust has selected the portal and completed the travel animation.
-      // Keep the last frame visible during the environment fetch.
+      // Keep the last frame visible until the delayed progress display.
+      meter?.wait('mission');
       await post('/control', { action: 'start_mission' });
       const status = await readStatus();
       if (status.phase !== 'playing') throw new Error(status.error || 'Could not open this mission.');
       campaignPhase = null;
       nativeFrontend.hide();
-      if (display instanceof TributeWorldRenderer || display instanceof OriginalWorldRenderer) display.dispose();
-      history.reset(); terrainIdentity = ''; lastFrame = null; lastHudState = null;
-      started = false;
-      await enterGameplay(status);
+      // The menu ignores late callbacks once hidden. Flight owns errors
+      // from here, including WebGL initialization on the first island.
+      try {
+        if (display instanceof TributeWorldRenderer || display instanceof OriginalWorldRenderer) display.dispose();
+        history.reset(); terrainIdentity = ''; lastFrame = null; lastHudState = null;
+        started = false;
+        await enterGameplay(status);
+      } catch (error) { fail(error); }
       return;
     }
     if (reply.phase === 'title' || reply.phase === 'mission_select' || reply.phase === 'results') {
@@ -1469,7 +1508,7 @@ function fail(error: unknown): void {
       restoreNativeAfterFeedback = true;
       return;
     }
-    nativeFrontend.error(failure);
+    nativeFrontend.error(failure, staticCampaign);
   };
   if (nativeMode || document.body.dataset.nativeMode === 'pending') {
     showFailure(failure);
@@ -1713,7 +1752,7 @@ async function pollFrame(forceNative = false): Promise<void> {
       state.music_enabled === true, state.music_volume ?? 0, playing && !state.paused);
     // A reconnect can land in the native pause menu, which has its own audio.
     if (audioReady) objectiveSpeech.update(state.objective_speech ?? [], state.asset_revision ?? 0,
-      state.sound_enabled === true, state.sound_volume ?? 0);
+      state.sound_enabled === true && state.speech_enabled !== false, state.sound_volume ?? 0);
     spellMutationPending = false;
     informationPending = false;
     const wasMapOpen = nativeMenus.map_open, wasSpellsOpen = nativeMenus.spells_open;
@@ -2765,7 +2804,7 @@ async function prepareFlightDisplay(
           console.warn('Using source terrain because the Living World art pack could not load.', error);
           return undefined;
         }
-      }, local?.get('render/base/world-assets/blob'));
+      }, local?.get('render/base/world-assets/blob'), local?.get('render/base/world-assets/manifest'));
       const flight = display;
       let interrupted = false;
       flight.onGraphicsLoss = lost => {
@@ -2805,7 +2844,7 @@ async function prepareFlightDisplay(
         pack: status.visual_pack,
         legacy: !staticCampaign && nightSpire && !!rawVisualMode && (selectedArt !== 'repainted' || !!status.legacy_repaint),
         local: !!rawVisualMode,
-      }, tracker, local?.get('render/world-assets/blob'));
+      }, tracker, local?.get('render/world-assets/blob'), local?.get('render/world-assets/manifest'));
       display.onDrawRate = (fps, simHz) => {
         drawFps = fps;
         const counter = element('fps');
@@ -2871,17 +2910,23 @@ async function enterGameplay(status: BridgeStatus, resume = true): Promise<void>
   if (indexedRequested && status.renderer !== 'indexed') throw new Error('Original visual requires the indexed bridge');
   if (selectedArt && status.renderer !== 'geometry') throw new Error(`${presentationName} visual requires the geometry bridge`);
   const loadTitle = `${currentLevelName} · ${presentationName}`;
-  showBootLoading(loadTitle, 'Downloading world assets…', 8, 'Transferring compressed mission data…');
-  const tracker = new AssetProgressTracker(snap => updateBootProgress(loadTitle, snap));
+  if (staticCampaign) {
+    if (!canvas.getContext('webgl2', {alpha: false, antialias: false, powerPreference: 'high-performance'}))
+      throw new Error('WebGL 2 is unavailable. Enable graphics acceleration and restart your browser, or try the desktop player.');
+    meter?.wait('mission');
+  } else showBootLoading(loadTitle, 'Downloading world assets…', 8, 'Transferring compressed mission data…');
+  const tracker = new AssetProgressTracker(snap => { if (!staticCampaign) updateBootProgress(loadTitle, snap); });
   // Both resource sets are immutable for this mission revision. Start the
   // HUD transfer while the world downloads and the graphics driver compiles.
   const number = status.mission_number ?? 1;
-  const local = owner && number > 5 ? entries(await missionChanges(owner, number)) : undefined;
+  const local = preparedArt?.mission === number ? preparedArt.files
+    : owner && number > 5 ? entries(await missionChanges(owner, number)) : undefined;
+  preparedArt = undefined;
   const [, loadedHud] = await Promise.all([
     prepareFlightDisplay(status, selectedArt, nightSpire, tracker, local),
     OriginalHud.load(staticCampaign ? demoRoot + '/' + number : API, local),
   ]);
-  showBootLoading(loadTitle, 'Preparing flight…', 96, 'Almost ready…');
+  if (!staticCampaign) showBootLoading(loadTitle, 'Preparing flight…', 96, 'Almost ready…');
   hud = loadedHud;
   tables = hud.tables;
   if (display instanceof ModernWorldRenderer) {
@@ -2934,19 +2979,12 @@ async function enterGameplay(status: BridgeStatus, resume = true): Promise<void>
 }
 
 async function boot(): Promise<void> {
+  const opening = staticCampaign ? startOpening() : undefined;
   try {
-    const opening = staticCampaign ? playOpening() : undefined;
-    if (staticCampaign) {
+    if (opening) {
       document.body.append(titleMusic);
+      await opening.buffered;
       if (tributeRequested) primeFlightMaterials('night');
-      const world = tributeRequested ? 'base/world-assets/' : 'world-assets/';
-      const suffix = tributeRequested ? '?frames=base' : '';
-      for (const file of ['assets/manifest', 'assets/blob', world + 'manifest' + suffix, world + 'blob' + suffix]) {
-        const link = document.createElement('link');
-        link.rel = 'preload'; link.as = 'fetch'; link.crossOrigin = 'anonymous'; link.fetchPriority = 'low';
-        link.href = demoRoot + '/1/' + file;
-        document.head.append(link);
-      }
     }
     let status: BridgeStatus | null = null;
     if (isCoop) showBootLoading(
@@ -3031,9 +3069,14 @@ async function boot(): Promise<void> {
     for (const event of ['pointerdown', 'pointerup', 'keydown']) {
       window.addEventListener(event, unlockAudio, { capture: true, passive: true });
     }
-    if (opening) await opening;
+    if (opening) await opening.done;
     if (showCampaign(status, hubCampaign)) { hideBootLoading(); return; }
     await enterGameplay(status);
-  } catch (error) { fail(error); }
+  } catch (error) {
+    // A failed background startup can precede the end of the opening.
+    // Let the film release its overlay before displaying the retry prompt.
+    if (opening) await opening.done;
+    fail(error);
+  }
 }
 void boot();

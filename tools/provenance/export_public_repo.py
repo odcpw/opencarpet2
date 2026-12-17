@@ -41,7 +41,9 @@ INITIAL_MESSAGE = "Initial public release: OpenCarpet2 powered by CarpetEngine"
 # The public site deploys from a verified release archive. Never inherit
 # workflows implicitly from the development checkout.
 PAGES_WORKFLOW = Path(".github/workflows/pages.yml")
-PAGES_SHA256 = "2afccc190eae678d3fcf366c9990c12c8f431edd08f04a46952dbfc227036ffa"
+PAGES_SHA256 = "879fbaff5c7e0e5e8979abba28f8746256f8cb969836244fdb1ddbd2a4a1ba07"
+DESKTOP_WORKFLOW = Path(".github/workflows/desktop.yml")
+DESKTOP_SHA256 = "539e60d6b614af353e9d7f86e3c855a43b67994865ced2074e1ad2e7d34a53b5"
 PUBLIC_IGNORE = b"""# Owner-supplied data and generated assets
 /private/
 .generated/
@@ -148,7 +150,8 @@ def copy_public_tree(source: Path, candidate: Path, revision: str,
         raise ValueError("failed to read source objects")
 
 
-def export(source: Path, destination: Path, *, pages_workflow: Path | None = None) -> bytes:
+def export(source: Path, destination: Path, *, pages_workflow: Path | None = None,
+           desktop_workflow: Path | None = None) -> bytes:
     if destination.is_symlink():
         raise ValueError("the destination must be a real directory")
     destination = destination.resolve()
@@ -166,11 +169,16 @@ def export(source: Path, destination: Path, *, pages_workflow: Path | None = Non
         candidate = Path(staging) / "checkout"
         candidate.mkdir()
         copy_public_tree(source, candidate, revision)
-        if pages_workflow is not None:
-            workflow = pages_workflow.read_bytes()
-            if hashlib.sha256(workflow).hexdigest() != PAGES_SHA256:
-                raise ValueError("The Pages workflow differs from the reviewed public workflow")
-            output = candidate / PAGES_WORKFLOW
+        for source_file, path, digest in (
+            (pages_workflow, PAGES_WORKFLOW, PAGES_SHA256),
+            (desktop_workflow, DESKTOP_WORKFLOW, DESKTOP_SHA256),
+        ):
+            if source_file is None:
+                continue
+            workflow = source_file.read_bytes()
+            if hashlib.sha256(workflow).hexdigest() != digest:
+                raise ValueError(f"{path} differs from the reviewed public workflow")
+            output = candidate / path
             output.parent.mkdir(parents=True, exist_ok=True)
             output.write_bytes(workflow)
         git(candidate, "init", "-b", "main", "--template=", "--object-format=sha1")
@@ -202,10 +210,12 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("destination", type=Path, help="absent or empty output directory")
     parser.add_argument("--pages-workflow", type=Path, help="retain the checksum-pinned public Pages workflow")
+    parser.add_argument("--desktop-workflow", type=Path, help="retain the checksum-pinned desktop checks")
     args = parser.parse_args()
     source = Path(__file__).resolve().parents[2]
     try:
-        commit = export(source, args.destination, pages_workflow=args.pages_workflow)
+        commit = export(source, args.destination, pages_workflow=args.pages_workflow,
+                        desktop_workflow=args.desktop_workflow)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"{error}\n")
     print(f"PUBLIC_BOUNDARY_PASS {commit.decode('ascii')} {args.destination.resolve()}")

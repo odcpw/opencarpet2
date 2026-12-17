@@ -1,4 +1,5 @@
 import type { MissionInputs } from './original-wasi';
+import { ownerSpeech } from './owner-speech';
 
 const discSize = 3063856;
 const decoder = new TextDecoder();
@@ -7,7 +8,7 @@ type Catalog = {
   inputs: MissionInputs; records: Record<string, [number, number]>; bindings: number[];
   art: { missions: {level_id: string}[] };
 };
-export type OwnerFiles = { catalog: Catalog; key: CryptoKey; levels: ArrayBuffer };
+export type OwnerFiles = { catalog: Catalog; key: CryptoKey; levels: ArrayBuffer; speech?: Blob[] };
 
 async function readDisc(file: File): Promise<ArrayBuffer> {
   // The English GOG MODE1/2352 image has 2048 data bytes per sector.
@@ -43,8 +44,8 @@ async function readDisc(file: File): Promise<ArrayBuffer> {
   return directory.buffer;
 }
 
-async function product(key: CryptoKey, name: string) {
-  const res = await fetch('/play/owner/' + name);
+async function product(key: CryptoKey, name: string, get: (url: string) => Promise<Response> = fetch) {
+  const res = await get('/play/owner/' + name);
   if (!res.ok) throw new Error('Browser installation data unavailable');
   const bytes = await res.arrayBuffer();
   return crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.slice(0, 12), additionalData: encoder.encode(name) },
@@ -59,7 +60,7 @@ export async function selectOwner(files: File[]): Promise<OwnerFiles> {
   const digest = await crypto.subtle.digest('SHA-256', levels);
   const key = await crypto.subtle.importKey('raw', digest, 'AES-GCM', false, ['decrypt']);
   const catalog = JSON.parse(decoder.decode(await product(key, 'catalog'))) as Catalog;
-  return { key, catalog, levels };
+  return { key, catalog, levels, speech: await ownerSpeech(files, image) };
 }
 
 function ownerDialog(title: string, content: string): HTMLDialogElement {
@@ -110,8 +111,8 @@ export async function inflate(response: Response) {
   return new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
 }
 
-export async function installedFiles(owner: OwnerFiles): Promise<ArrayBuffer> {
-  const files = await inflate(new Response(await product(owner.key, 'bootstrap')));
+export async function installedFiles(owner: OwnerFiles, get?: (url: string) => Promise<Response>): Promise<ArrayBuffer> {
+  const files = await inflate(new Response(await product(owner.key, 'bootstrap', get)));
   const parts: ArrayBuffer[] = [files];
   for (const [name, [start, length]] of Object.entries(owner.catalog.records)) {
     if (start < 0 || start + length > owner.levels.byteLength) throw new Error('Incomplete level record');
@@ -139,6 +140,6 @@ export function entries(bytes: ArrayBuffer) {
   return files;
 }
 
-export async function missionChanges(owner: OwnerFiles, index: number) {
-  return inflate(new Response(await product(owner.key, String(index))));
+export async function missionChanges(owner: OwnerFiles, index: number, get?: (url: string) => Promise<Response>) {
+  return inflate(new Response(await product(owner.key, String(index), get)));
 }

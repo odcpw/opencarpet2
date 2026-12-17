@@ -514,10 +514,10 @@ export class OriginalWorldRenderer {
   private readonly shoreTexture?: THREE.DataTexture;
 
   static async load(canvas: HTMLCanvasElement, base = '/original-api', mode?: 'upscaled' | 'repainted',
-    sources?: { pack?: boolean; legacy?: boolean; local?: boolean }, tracker?: AssetProgressTracker, localBlob?: ArrayBuffer): Promise<OriginalWorldRenderer> {
+    sources?: { pack?: boolean; legacy?: boolean; local?: boolean }, tracker?: AssetProgressTracker, localBlob?: ArrayBuffer, localManifest?: ArrayBuffer): Promise<OriginalWorldRenderer> {
     tracker?.setStage('Downloading world geometry…');
     const [manifestResponse, blob] = await Promise.all([
-      fetch(base + '/world-assets/manifest', { signal: AbortSignal.timeout(15000) }),
+      localManifest ? new Response(localManifest) : fetch(base + '/world-assets/manifest', { signal: AbortSignal.timeout(15000) }),
       localBlob ? new Uint8Array(localBlob) : fetchBytesTracked(base + '/world-assets/blob', AbortSignal.timeout(60000), tracker),
     ]);
     if (!manifestResponse.ok) throw new Error('Original world assets unavailable');

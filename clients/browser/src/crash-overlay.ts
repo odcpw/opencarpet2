@@ -27,7 +27,14 @@ export function wrapCanvasText(text: string, maxWidth: number, measureWidth: (te
   return lines;
 }
 
-export function drawConnectionError(ctx: CanvasRenderingContext2D, message: string): void {
+export function gameErrorHeading(message: string, campaign: boolean): string {
+  if (!campaign) return 'Game connection failed';
+  if (/WebGL|graphics context/i.test(message)) return 'Graphics unavailable';
+  if (/Unable to load \/play\/|Failed to fetch|NetworkError/i.test(message)) return 'Download interrupted';
+  return 'Browser game stopped';
+}
+
+export function drawConnectionError(ctx: CanvasRenderingContext2D, message: string, campaign = false): void {
   const { width, height } = ctx.canvas;
   const margin = 30;
   const textWidth = width - 2 * margin;
@@ -42,7 +49,7 @@ export function drawConnectionError(ctx: CanvasRenderingContext2D, message: stri
   const lines = wrapCanvasText(message, textWidth, text => ctx.measureText(text).width);
   const messageHeight = Math.min(lines.length * lineHeight, height - 2 * margin - chromeHeight);
   const top = (height - messageHeight - chromeHeight) / 2;
-  ctx.fillText('Game connection failed', margin, top, textWidth);
+  ctx.fillText(gameErrorHeading(message, campaign), margin, top, textWidth);
   ctx.fillText('Click or press a key to retry', margin, top + messageHeight + 2 * lineHeight, textWidth);
   ctx.translate(margin, top + 1.5 * lineHeight);
   ctx.scale(1, messageHeight / (lines.length * lineHeight));

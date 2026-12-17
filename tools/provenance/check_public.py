@@ -1,5 +1,6 @@
-"""Run the portable regression checks from a source checkout without retail data."""
+"""Run portable checks or the complete, fixture-dependent compatibility suite."""
 
+import argparse
 from pathlib import Path
 import subprocess
 
@@ -25,6 +26,21 @@ def run(*args, cwd=ROOT):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--compatibility", action="store_true",
+                        help="run all Rust and browser tests, including installed campaign and host checks")
+    if parser.parse_args().compatibility:
+        # Run both suites even when one fails. Missing inputs must remain
+        # visible to the maintainer validating a release.
+        rust = subprocess.run(["cargo", "test", "--locked", "--workspace", "--no-fail-fast"], cwd=ROOT)
+        tests = [str(p.relative_to(BROWSER)) for p in sorted((BROWSER / "tests").glob("*.test.ts"))]
+        if not tests:
+            raise SystemExit("No browser tests found")
+        browser = subprocess.run(["node", "--test", *tests], cwd=BROWSER)
+        if rust.returncode or browser.returncode:
+            raise SystemExit(f"Compatibility checks failed (Rust {rust.returncode}, browser {browser.returncode})")
+        return
+
     packages = ("sim-definition", "sim-session", "sim-input", "sim-net", "sim-lobby",
                 "sim-ai-policy", "sim-arena-wasm", "sim-collision", "sim-music")
     run("cargo", "test", "--locked", *(f"--package={p}" for p in packages))

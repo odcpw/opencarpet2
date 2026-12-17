@@ -104,6 +104,16 @@ leave the simulation, spell timing and collision geometry unchanged.
 
 ### Sound and recording
 
+The browser campaign plays the map briefing and the objective lines chosen
+by the Rust simulation. Press **F4** in flight to toggle speech for this
+session. Music and effects quiet down during each spoken objective.
+
+The five-mission demo loads individual clips as needed. For the full
+campaign, choose the folder containing both `MC2.dat` and `MC2.cfg`, or
+the game data with `speech/TRACK01.wav` through `speech/TRACK27.wav` from
+the desktop importer. The browser reads the audio locally. `LEVELS.DAT`
+alone contains no recordings.
+
 Wind responds to flight speed. Surf and lava follow the nearby liquid cells
 as you turn. These sounds share the game effects volume, quiet down during
 speech and stop on pause. They use separate browser audio nodes so all ten

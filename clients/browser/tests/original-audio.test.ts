@@ -46,9 +46,12 @@ const voice = (changes: Partial<GameplayVoice> = {}): GameplayVoice => ({ genera
   voice: 1, sound: 9, rate: 22050, volume_q15: 32767, pan_q16: 32767, sound_volume: 127,
   action: 1, loop: false, target: 127, play_type: 1, ...changes });
 
-test('native one-shot frames play once and completion returns its actual voice', async () => {
+test('native one-shot frames use an unbound fetch and return the actual voice once', async () => {
   const context = new Context(), completed: GameplayVoice[] = [], previous = globalThis.fetch;
-  globalThis.fetch = async () => new Response(new Uint8Array([0]));
+  globalThis.fetch = async function (this: unknown) {
+    assert.equal(this, undefined);
+    return new Response(new Uint8Array([0]));
+  };
   try {
     const player = new OriginalGameplayAudio('/original-api', v => completed.push(v), () => context as unknown as AudioContext);
     player.activate(); const row = voice();
