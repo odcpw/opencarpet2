@@ -4,7 +4,7 @@ mkdir -p target/installer
 # contain additional personal material that Vite would otherwise copy verbatim.
 stage=$(mktemp -d "$PWD/target/installer/web-XXXXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
-git ls-files -z clients/browser | tar -cf - --null -T - | tar -xf - -C "$stage"
+git ls-files -z clients/browser crates/sim-input/browser.rs crates/sim-input/src/flight.rs rust-toolchain.toml | tar -cf - --null -T - | tar -xf - -C "$stage"
 client="$stage/clients/browser"
 pnpm --dir "$client" install --frozen-lockfile
 pnpm --dir "$client" exec vite build --mode original --outDir "$PWD/target/release/web" --emptyOutDir --sourcemap false

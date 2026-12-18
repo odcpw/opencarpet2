@@ -5,6 +5,7 @@
 
 use std::{collections::BTreeMap, path::Path};
 
+pub(crate) mod hosted_edits;
 mod terrain_disasters;
 pub use terrain_disasters::{
     mc2_authored_terrain_disaster_definition, mc2_grouped_terrain_disaster_definition,
@@ -138,7 +139,7 @@ use crate::{
     PackageProvenance, RequiredCapability, SemanticId, SemanticValue,
     level_definition::{
         AbsenceCountdownDefinition, ActivationGroupId, CaveCorridorDefinition,
-        CaveFeatureDefinition, CorridorOrientation, CreatureHealthDefinition, CreatureKind,
+        CaveFeatureDefinition, CorridorOrientation,
         EffectDefinition, EffectKind, ExperienceScrollDefinition, HouseConstructionDefinition,
         LevelDefinition, LevelEntityDefinition, LevelEntityId, LevelEntityKind,
         LevelEntityParameterAccess, LevelEntityPositionAccess, LevelObjectiveConditionAccess,
@@ -228,51 +229,9 @@ pub const fn entity_definition(
     )
 }
 
-#[must_use]
-pub const fn entity_definition_with_position_access(
-    id: LevelEntityId,
-    kind: LevelEntityKind,
-    position: TilePosition,
-    activation_group: Option<ActivationGroupId>,
-    position_access: LevelEntityPositionAccess,
-) -> LevelEntityDefinition {
-    LevelEntityDefinition::new(
-        id,
-        kind,
-        position,
-        activation_group,
-        position_access,
-        None,
-        None,
-        None,
-        None,
-        None,
-    )
-}
+pub use crate::level_definition::placements::entity_definition_with_position_access;
 
-#[must_use]
-pub const fn creature_entity_definition(
-    id: LevelEntityId,
-    kind: CreatureKind,
-    position: TilePosition,
-    activation_group: Option<ActivationGroupId>,
-    position_access: LevelEntityPositionAccess,
-    max_life: u32,
-    max_life_access: LevelEntityParameterAccess,
-) -> LevelEntityDefinition {
-    LevelEntityDefinition::new(
-        id,
-        LevelEntityKind::Creature(kind),
-        position,
-        activation_group,
-        position_access,
-        None,
-        Some(CreatureHealthDefinition::new(max_life, max_life_access)),
-        None,
-        None,
-        None,
-    )
-}
+pub use crate::level_definition::placements::creature_entity_definition;
 
 #[must_use]
 pub const fn absence_countdown_definition(
@@ -320,8 +279,8 @@ pub const fn cave_feature_entity_definition(
 #[must_use]
 pub const fn mc2_effect_definition(kind: EffectKind) -> EffectDefinition {
     let (life, damage) = match kind {
-        EffectKind::Impact => (8, 400),
-        EffectKind::RadialExplosion => (1, 400),
+        EffectKind::Impact => return EffectDefinition::IMPACT,
+        EffectKind::RadialExplosion => return EffectDefinition::RADIAL_EXPLOSION,
         EffectKind::Expiry => (8, 100),
         EffectKind::ShortVisual => (7, 0),
         EffectKind::DormantGroundMarker => (100, 0),
@@ -717,31 +676,7 @@ pub const fn exit_sequence_trigger_entity_definition(
     )
 }
 
-#[must_use]
-pub const fn area_entry_trigger_entity_definition(
-    id: LevelEntityId,
-    position: TilePosition,
-    activation_group: Option<ActivationGroupId>,
-    position_access: LevelEntityPositionAccess,
-    overlap_extent_tiles: u16,
-    overlap_extent_tiles_access: LevelEntityParameterAccess,
-) -> LevelEntityDefinition {
-    LevelEntityDefinition::new(
-        id,
-        LevelEntityKind::Switch(crate::level_definition::SwitchKind::AreaEntryTrigger),
-        position,
-        activation_group,
-        position_access,
-        None,
-        None,
-        None,
-        None,
-        Some(SwitchOverlapDefinition::new(
-            overlap_extent_tiles,
-            overlap_extent_tiles_access,
-        )),
-    )
-}
+pub use crate::level_definition::placements::area_entry_trigger_entity_definition;
 
 #[must_use]
 pub const fn area_exit_trigger_entity_definition(

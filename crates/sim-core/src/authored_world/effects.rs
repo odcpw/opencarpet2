@@ -1,6 +1,6 @@
 //! Source effect rows with authored, optional presentation bindings.
 use sim_definition::SemanticAudioEvent;
-use crate::{Position, level_definition::EffectKind, native_world::EntitySnapshot};
+use crate::{Position, level_definition::{EffectDefinition, EffectKind}, native_world::EntitySnapshot};
 
 /// Construct the same source class/action and lifetime before the slot owner
 /// publishes it. Authored indexed art supplies no MC2 particle table, so the
@@ -13,17 +13,16 @@ pub(super) fn construct(
     owner: u16,
     yaw: i16,
 ) -> EntitySnapshot {
-    let definition = sim_definition::adapter::mc2_effect_definition(kind);
+    let (definition, particle) = match kind {
+        EffectKind::Impact => (EffectDefinition::IMPACT, 7_u16),
+        EffectKind::RadialExplosion => (EffectDefinition::RADIAL_EXPLOSION, 41_u16),
+        _ => unreachable!("only admitted authored effects are constructed"),
+    };
     let mut row = crate::world::effects::initialize_effect_row(slot, rng, position, definition);
     row.source_id = owner;
     row.record[30..32].copy_from_slice(&owner.to_le_bytes());
     row.set_yaw(yaw);
     row.set_life(row.max_life);
-    let particle = match kind {
-        EffectKind::Impact => 7_u16,
-        EffectKind::RadialExplosion => 41_u16,
-        _ => unreachable!("only admitted authored effects are constructed"),
-    };
     row.particle_parameter_index = Some(particle);
     row.record[94..96].copy_from_slice(&particle.to_le_bytes());
     row.record[96] = 0;

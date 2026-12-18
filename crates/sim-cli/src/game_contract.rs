@@ -1046,7 +1046,7 @@ pub(crate) fn load_definition(
     match source {
         DefinitionSource::Portable(path) => {
             let capabilities = engine_capabilities()?;
-            if sim_core::authored_world::has_authored_manifest(&path) {
+            if sim_core::game_packages::has_authored_manifest(&path) {
                 return Ok(sim_core::game_definition::AuthoredWorldPackage::load(
                     &path, &capabilities, catalog,
                 )?.definition);

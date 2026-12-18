@@ -271,6 +271,24 @@ ordinary code in their domain module; use editable data where it represents
 content usefully. This is an engine architecture, not a requirement to build a
 separate mod-authoring product.
 
+## Authored games and campaign compatibility
+
+`sim_core::game_packages` routes packages for the desktop player, CLI and
+native API. The strict path checks known schemas before opening a window.
+The compatibility path delegates unknown manifests to the campaign validator
+to preserve its existing error messages. Both reject mixed package sets.
+
+Authoring transactions select the independent world editor or the hosted
+campaign editor in `sim-definition/src/transaction.rs`. The authored backend
+uses shared archer construction, projectile state, terrain sampling, building
+footprints and random streams. The campaign supplies its own visual bindings,
+level identifiers and placement rules. The portable checks reject direct
+campaign adapter imports from the authored world definition and simulation.
+
+Both adapters still compile in the workspace and share actor records and
+the schedule primitives. The dependency check covers direct imports. It
+does not establish that every transitive dependency is campaign independent.
+
 ## CPU campaign playtests
 
 The `campaign_swarm` example runs independent Rust sessions on a bounded

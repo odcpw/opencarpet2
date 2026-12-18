@@ -87,7 +87,7 @@ impl Skeletons {
             .values_mut()
             .filter(|row| row.active && !row.drawing_disabled())
         {
-            crate::campaign::source_arena::advance_raw_creature_proximity(row, player);
+            crate::native_world::creatures::proximity::advance_raw_creature_proximity(row, player);
         }
     }
     pub fn submit_damage(&mut self, slot: u16, attacker: u16, damage: i32) -> bool {

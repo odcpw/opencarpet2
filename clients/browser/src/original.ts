@@ -8,7 +8,7 @@ import { FlightMix, installFlightRecorder } from './flight-recorder';
 import { MouseCastInput, OriginalStream } from './original-stream';
 import * as THREE from 'three';
 import { decodeOriginalFrame, ORIGINAL_HEIGHT, ORIGINAL_WIDTH, OriginalSceneHistory, originalInput, markedSpellCycle, markedSpellHand,
-  preferenceKeyCode, domCodeToPreferenceKey, FlightMouse, PREFERENCE_KEY_SLOTS, DEFAULT_PREFERENCE_KEYS,
+  preferenceKeyCode, domCodeToPreferenceKey, PREFERENCE_KEY_SLOTS, DEFAULT_PREFERENCE_KEYS,
   sourceMenuKeys, sourceMapKey, sourceKeyChoices, sourceAudioShortcut, sourceDisplayShortcut, sourceViewportShortcut, mapGestureAdmitted, MapMouseChord,
   type OriginalFrame, type IndexedBlendTables } from './original-adapter';
 import { OriginalHud, type OriginalHudState, type SorcererWorldLabel, type SpellMenu } from './original-hud';
@@ -29,6 +29,7 @@ import { OriginalStartupMenu } from './original-startup-menu';
 import { buildOriginalFeedbackContext, installFeedbackErrorCapture, installFeedbackHotkey, missionName, openFeedbackModal } from './feedback';
 import { QuakeConsole, normalizeVisualPreset, type AspectMode, type ConsoleMissionEntry, type ConsoleReply, type QuakeConsoleHooks, type ScaleMode, type VisualPreset } from './quake-console';
 import { createLocalGameClient } from './original-local-client';
+import { FlightInput } from './flight-input';
 import { GamepadPoller, gamepadMenu } from './gamepad';
 import { NativeFrontend, type NativeFrontendReply } from './native-frontend';
 import { SmartPingController, pingOrders, type PingContext, type PingInput, type PingTarget, type SmartPing, type SquadOrder } from './smart-ping';
@@ -81,7 +82,15 @@ let preparedArt: { mission: number; files: Map<string, ArrayBuffer> } | undefine
 const localGame = localRuntime ? createLocalGameClient(staticCampaign ? demoRoot + '/' : undefined, owner,
   staticCampaign ? {
     living: () => tributeRequested || voxelRequested,
-    storageUnavailable: () => showPingBanner('Browser storage unavailable · Saves will last for this tab only.'),
+    storageStatus: state => {
+      const warning = element('storage-warning');
+      warning.hidden = state === 'saved';
+      element('storage-retry').hidden = state !== 'failed';
+      element('storage-retry').removeAttribute('disabled');
+      element('storage-message').textContent = state === 'failed'
+        ? 'Changes are only in this tab. Free some space and retry before closing.'
+        : 'Browser storage unavailable. Saves will last for this tab only.';
+    },
     plan: () => {
       return {
         living: tributeRequested || voxelRequested,
@@ -93,6 +102,10 @@ const localGame = localRuntime ? createLocalGameClient(staticCampaign ? demoRoot
     art: art => { preparedArt = { mission: art.mission, files: new Map(art.files) }; },
   } : undefined) : undefined;
 const gameRequest = localGame?.request ?? fetch;
+document.getElementById('storage-retry')?.addEventListener('click', event => {
+  (event.currentTarget as HTMLButtonElement).disabled = true;
+  localGame?.retryStorage();
+});
 let livingHud = tributeRequested && launchParams.get('hud') !== 'classic';
 document.body.toggleAttribute('data-living-hud', livingHud);
 const modernRequested = !localRuntime && visualMode === 'modern';
@@ -206,9 +219,8 @@ const keys = new Set<string>();
 // Menu modifiers survive a menu command's flight-input clear, but are cleared
 // at the focus/pause boundary and must then be physically pressed again.
 const heldMenuKeys = new Set<string>();
-const mouseButtons = new Set<number>();
-const pendingMouseCasts = new Set<number>();
-const landscapeCasts = new MouseCastInput();
+const padCasts = new MouseCastInput();
+const mouseCasts = new MouseCastInput();
 const landscapeInput = () => activeVisualPreset === 'repainted' || activeVisualPreset === 'tribute';
 const automationInput = launchParams.has('automation');
 const mapMouseChord = new MapMouseChord();
@@ -228,7 +240,9 @@ let mouseSensitivity = 100;
 let draftKeys: string[] = [...DEFAULT_PREFERENCE_KEYS];
 let capturingKeySlot: number | null = null;
 let spellCloseOnRelease = false;
-const flightMouse = new FlightMouse();
+declare const __FLIGHT_INPUT_WASM__: string;
+const flightMouse = new FlightInput(new WebAssembly.Module(
+  Uint8Array.from(atob(__FLIGHT_INPUT_WASM__), c => c.charCodeAt(0))));
 let lowFlightResolution = false;
 let assistanceSequence: number | undefined;
 function steer(dx: number, dy: number): void {
@@ -693,7 +707,9 @@ function assignHoveredSpell(hand: 'left' | 'right'): void {
 
 function pollGamepad(): void {
   requestAnimationFrame(pollGamepad);
-  gamepad.poll();
+  gamepad.poll(flightMouse);
+  if (!gamepad.held('lt')) padCasts.release(0);
+  if (!gamepad.held('rt')) padCasts.release(2);
   if (gamepad.consolePressed) { quakeConsole.toggle(); return; }
   const now = performance.now();
   if (!canSmartPing() || (smartPing.isHeld('gamepad') && !gamepad.connected())) smartPing.cancel();
@@ -711,7 +727,7 @@ function pollGamepad(): void {
   if (nativeFrontend.isActive()) { nativeFrontend.gamepad(gamepad); return; }
   if (!playing || isAbandonVisible()) { gamepadMenu(gamepad, document); return; }
   if (gamepad.pressed('start')) { void control('pause'); return; }
-  if (nativeMenus.spells_open || gamepad.held('x')) {
+  if (nativeMenus.spells_open || gamepad.held('x') || gamepad.released('x')) {
     if (gamepad.pressed('x')) {
       spellControlHeld = true;
       void control('menu', {menu_action: 'open_spell_menu'});
@@ -754,7 +770,12 @@ function pollGamepad(): void {
   if (gamepad.pressed('up')) padObjective = true;
   for (const [bumper, hand] of [['lb', 'left'], ['rb', 'right']] as const)
     if (gamepad.pressed(bumper)) void control('cycle_marked_spell', {hand, direction: 'next'});
-  if (gamepad.pressed('lt') || gamepad.pressed('rt')) gamepad.rumble(.18, 0, 40);
+  if (gamepad.pressed('lt')) padCasts.press(0, true);
+  if (gamepad.pressed('rt')) padCasts.press(2, true);
+  if (gamepad.pressed('lt') || gamepad.pressed('rt')) {
+    requestInputFlush(true);
+    gamepad.rumble(.18, 0, 40);
+  }
 }
 requestAnimationFrame(pollGamepad);
 const campaignMusic = new OriginalCampaignMusic(API, () => gameplayAudio.audioContext(), undefined, flightMix?.output,
@@ -1467,8 +1488,8 @@ async function nativeFrontendChanged(reply: NativeFrontendReply): Promise<void> 
 
 function clearInput(preserveFullStop = false): void {
   smartPing.cancel();
-  keys.clear(); mouseButtons.clear(); pendingMouseCasts.clear(); consumedCycleButtons.clear();
-  landscapeCasts.clear();
+  keys.clear(); padCasts.clear(); consumedCycleButtons.clear();
+  mouseCasts.clear();
   if (connected && playing) {
     if (localGame) localGame.sendControl({action: 'reset_input'});
     else if (stream?.active) stream.resetInput();
@@ -1589,7 +1610,7 @@ async function control(action: string, fields: Record<string, unknown> = {}): Pr
   if (playing && spellMenuAction) {
     // The grid takes over the buttons and pointer deltas, while the carpet
     // continues to use the last steering position.
-    mouseButtons.clear(); pendingMouseCasts.clear(); landscapeCasts.clear(); queuedCasts = 0;
+    padCasts.clear(); mouseCasts.clear(); queuedCasts = 0;
     requestInputFlush(true);
   }
   if (localGame && playing && action === 'menu' && spellMenuAction) {
@@ -2091,43 +2112,35 @@ async function sendInput(): Promise<void> {
   const cycleModifier = modifiers.next || modifiers.previous || (nativeMenus.map_open && modifiers.information);
   if (cycleModifier) queuedCasts = 0;
   const cast = queuedCasts > 0;
-  const click = landscapeCasts.sample();
-  const castingButton = (button: number) => landscape ? (button === 0 ? click.left : click.right)
-    : pendingMouseCasts.has(button) || mouseButtons.has(button);
+  const click = mouseCasts.sample();
+  const trigger = padCasts.sample();
   const wheel = smartPing.wheelOpen;
   const abandonShown = isAbandonVisible();
   const spells = spellPointerActive();
   const fullStop = queuedFullStops > 0 && !abandonShown && !nativeMenus.spells_open;
   if (fullStop) flightMouse.clear();
+  const steering = !wheel && !quakeConsole.isOpen() && !abandonShown && !nativeMenus.map_open && !spells && !gamepad.held('x');
+  const stick = steering ? flightMouse.sticks(gamepad.axes, invertMouse) : undefined;
   const mouse = flightMouse.sample(invertMouse, lowFlightResolution);
   const command = originalInput(abandonShown || wheel || spells || nativeMenus.map_open ? new Set<string>() : keys,
     mouse.roll, mouse.pitch,
-    { selected: !wheel && !abandonShown && !cycleModifier && cast, left: !wheel && !abandonShown && !cycleModifier && !mapMouseChord.isConsumed(0) && castingButton(0), right: !wheel && !abandonShown && !cycleModifier && !mapMouseChord.isConsumed(2) && castingButton(2) },
+    { selected: !wheel && !abandonShown && !cycleModifier && cast, left: !wheel && !abandonShown && !cycleModifier && !mapMouseChord.isConsumed(0) && (click.left || trigger.left), right: !wheel && !abandonShown && !cycleModifier && !mapMouseChord.isConsumed(2) && (click.right || trigger.right) },
     modernRequested ? undefined : configuredKeys);
-  const steering = !wheel && !quakeConsole.isOpen() && !abandonShown && !nativeMenus.map_open && !spells && !gamepad.held('x');
-  let stickActive = false;
-  if (steering) {
-    const [strafe, throttle] = gamepad.left;
-    const [roll, pitch] = gamepad.right;
-    if (throttle !== 0) command.longitudinal = throttle < 0 ? 'accelerate' : 'decelerate';
-    if (strafe !== 0) command.lateral = strafe < 0 ? 'negative' : 'positive';
-    stickActive = strafe !== 0 || throttle !== 0 || roll !== 0 || pitch !== 0;
-    if (stickActive) {
-      command.roll_axis = Math.round(roll * 127);
-      command.pitch_axis = Math.round(pitch * (invertMouse ? 127 : -127));
-    }
-    command.cast_left ||= gamepad.held('lt');
-    command.cast_right ||= gamepad.held('rt');
+  if (stick) {
+    if (stick.throttle) command.longitudinal = stick.throttle > 0 ? 'accelerate' : 'decelerate';
+    if (stick.strafe) command.lateral = stick.strafe < 0 ? 'negative' : 'positive';
+    command.roll_axis = stick.roll;
+    command.pitch_axis = stick.pitch;
   }
   const recovery = queuedRecovery && !abandonShown && !nativeMenus.spells_open && !nativeMenus.map_open;
   const allowCast = steering && !cycleModifier;
-  if (spells || (landscape && !allowCast)) command.cast_left = command.cast_right = command.cast_selected = false;
+  if (!allowCast) command.cast_left = command.cast_right = command.cast_selected = false;
   if (abandonShown || wheel || quakeConsole.isOpen() || fullStop) command.roll_axis = command.pitch_axis = 0;
-  const useMouse = !stickActive && command.roll_axis === mouse.roll && command.pitch_axis === mouse.pitch;
+  const useMouse = !stick && command.roll_axis === mouse.roll && command.pitch_axis === mouse.pitch;
   const input = { ...command,
     ...(useMouse ? { steering_observation: mouse.observation } : {}),
-    ...(landscape && allowCast && click.leftHeld && !mapMouseChord.isConsumed(0) ? { cast_left_held: true } : {}),
-    ...(landscape && allowCast && click.rightHeld && !mapMouseChord.isConsumed(2) ? { cast_right_held: true } : {}),
+    ...(allowCast && (click.leftHeld || trigger.leftHeld) && !mapMouseChord.isConsumed(0) ? { cast_left_held: true } : {}),
+    ...(allowCast && (click.rightHeld || trigger.rightHeld) && !mapMouseChord.isConsumed(2) ? { cast_right_held: true } : {}),
     ...(removeCastleStage ? { remove_castle_stage: true } : {}),
     ...(surrenderPlayer ? { surrender_player: true } : {}),
     ...(padObjective ? { show_objective: true } : {}),
@@ -2140,8 +2153,8 @@ async function sendInput(): Promise<void> {
       !removeCastleStage && !surrenderPlayer) return;
   removeCastleStage = false;
   surrenderPlayer = false;
-  pendingMouseCasts.clear();
-  landscapeCasts.consumePresses();
+  padCasts.consumePresses();
+  mouseCasts.consumePresses();
   inputBusy = true;
   try {
     if (stream?.active) {
@@ -2523,13 +2536,10 @@ canvas.addEventListener('pointerdown', event => {
   const cycle = markedSpellCycle(event.button, modifiers.next,
     modifiers.previous || (nativeMenus.map_open && modifiers.information));
   if (cycle) {
-    event.preventDefault(); consumedCycleButtons.add(event.button); mouseButtons.delete(event.button);
-    pendingMouseCasts.delete(event.button);
-    if (landscapeInput()) {
-      landscapeCasts.clear();
-      requestInputFlush(true);
-    }
+    event.preventDefault(); consumedCycleButtons.add(event.button);
+    mouseCasts.clear();
     queuedCasts = 0;
+    requestInputFlush(true);
     void control('cycle_marked_spell', cycle);
     return;
   }
@@ -2545,20 +2555,8 @@ canvas.addEventListener('pointerdown', event => {
     event.preventDefault(); canvas.setPointerCapture(event.pointerId);
     touches.set(event.pointerId, { x: event.clientX, y: event.clientY }); return;
   }
-  // Enhanced mouse input has one press owner. Mouse down also sees the second
-  // button of a chord, unlike pointerdown.
-  if (landscapeInput()) {
-    if (event.pointerType !== 'mouse' && landscapeCasts.press(event.button, true, false)) requestInputFlush(true);
-    return;
-  }
-  if (event.pointerType === 'mouse' && !automationInput && document.pointerLockElement !== canvas) {
-    requestFlightPointerLock();
-    return;
-  }
-  // Preserve a tap through release while the preceding input packet is in flight.
-  pendingMouseCasts.add(event.button);
-  if (!(display instanceof OriginalWorldRenderer)) mouseButtons.add(event.button);
-  queueMicrotask(() => requestInputFlush(true));
+  // Mouse down also sees the second button of a chord, unlike pointerdown.
+  if (event.pointerType !== 'mouse' && mouseCasts.press(event.button, true, false)) requestInputFlush(true);
 });
 // PointerEvent.pointerdown fires only for the first held mouse button; the
 // source map gesture needs the second physical button's mousedown edge too.
@@ -2571,21 +2569,20 @@ canvas.addEventListener('mousedown', event => {
   if (!playing || isAbandonVisible() || busy || spellPointerActive() || (event.button !== 0 && event.button !== 2)) return;
   const locked = automationInput || document.pointerLockElement === canvas;
   if (!nativeMenus.map_open && !locked) {
-    if (landscapeInput() && !quakeConsole.isOpen()) requestFlightPointerLock();
+    if (!quakeConsole.isOpen()) requestFlightPointerLock();
     return;
   }
   const modifiers = menuKeys();
   if (mapMouseChord.press(event.button, { mapOpen: nativeMenus.map_open, spellsOpen: nativeMenus.spells_open,
     controlHeld: spellControlHeld, cycleHeld: modifiers.next || modifiers.previous })) {
-    event.preventDefault(); mouseButtons.delete(0); mouseButtons.delete(2); queuedCasts = 0;
-    pendingMouseCasts.clear();
-    landscapeCasts.clear();
+    event.preventDefault(); padCasts.clear(); queuedCasts = 0;
+    mouseCasts.clear();
     void control('map');
     return;
   }
-  if (landscapeInput() && !nativeMenus.map_open && !quakeConsole.isOpen() && !smartPing.wheelOpen &&
+  if (!nativeMenus.map_open && !quakeConsole.isOpen() && !smartPing.wheelOpen &&
       !spellControlHeld && !modifiers.next && !modifiers.previous && !consumedCycleButtons.has(event.button) &&
-      landscapeCasts.press(event.button, locked)) queueMicrotask(() => requestInputFlush(true));
+      mouseCasts.press(event.button, locked)) queueMicrotask(() => requestInputFlush(true));
 });
 canvas.addEventListener('pointermove', event => {
   const prior = touches.get(event.pointerId);
@@ -2611,23 +2608,16 @@ document.addEventListener('pointerlockchange', () => {
   hadPointerLock = locked;
 });
 const releaseButton = (event: MouseEvent): void => {
-  const released = mouseButtons.delete(event.button);
   consumedCycleButtons.delete(event.button);
-  if (released) requestInputFlush(true);
+  if (mouseCasts.release(event.button)) requestInputFlush(true);
 };
-const releaseLandscapeButton = (event: MouseEvent) => {
-  if (landscapeInput() && landscapeCasts.release(event.button)) requestInputFlush(true);
-};
-window.addEventListener('pointerup', releaseLandscapeButton, true);
-window.addEventListener('mouseup', releaseLandscapeButton, true);
 // Cancelling pointerdown in the spell menu can suppress the compatibility mouseup.
 window.addEventListener('pointerup', event => {
   releaseButton(event);
   if (spellPointerPress?.id === event.pointerId) finishSpellPointer(event);
 });
 window.addEventListener('pointercancel', event => {
-  smartPing.cancel(); pendingMouseCasts.clear();
-  if (landscapeInput()) { mapMouseChord.clear(); clearInput(); }
+  smartPing.cancel(); mapMouseChord.clear(); clearInput();
   cancelSpellDrag();
   releaseButton(event);
 });
@@ -2644,7 +2634,7 @@ window.addEventListener('pointermove', event => {
   if (hit) { spellMenu.hovered_slot = hoveredSlot = hit.hoveredSlot; spellMenu.hovered_tier = hoveredTier = hit.hoveredTier; }
 });
 window.addEventListener('mousemove', event => {
-  if (landscapeInput() && landscapeCasts.reconcile(event.buttons)) requestInputFlush(true);
+  if (mouseCasts.reconcile(event.buttons)) requestInputFlush(true);
   if (smartPing.wheelOpen) {
     pingMouseX = Math.max(-80, Math.min(80, pingMouseX + event.movementX));
     pingMouseY = Math.max(-80, Math.min(80, pingMouseY + event.movementY));
@@ -2850,7 +2840,7 @@ async function changeCampaignLook(mode: VisualPreset): Promise<void> {
     activeVisualPreset = mode;
     history.reset(); terrainIdentity = ''; lastFrame = null; lastHudState = null;
     const status = await readStatus();
-    await enterGameplay(status, resume);
+    await enterGameplay(status, resume, resume && nativeMode);
     const url = new URL(location.href);
     url.searchParams.set('visual', mode);
     window.history.replaceState(null, '', url);
@@ -2950,7 +2940,7 @@ async function prepareFlightDisplay(
 }
 
 let inputTimer: number | undefined;
-async function enterGameplay(status: BridgeStatus, resume = true): Promise<void> {
+async function enterGameplay(status: BridgeStatus, resume = true, resumeAfterSwap = false): Promise<void> {
   hasSave = status.has_save === true;
   hasSaveSlots = Boolean(status.save_slots?.length);
   showSpeechPreference(status.speech_enabled, status.speech_available);
@@ -3018,6 +3008,12 @@ async function enterGameplay(status: BridgeStatus, resume = true): Promise<void>
     return;
   }
   if (nativeMode) {
+    // Only undo the pause we requested for a live graphics change. Loading
+    // a saved mission and changing graphics while paused must stay paused.
+    if (resumeAfterSwap && (status.phase === 'paused' || status.paused)) {
+      await post('/control', {action: 'resume'});
+      status = await readStatus();
+    }
     if (status.phase === 'paused' || status.paused) {
       started = true; playing = false;
       await pollFrame(true);

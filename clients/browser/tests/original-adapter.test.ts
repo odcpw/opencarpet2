@@ -1,6 +1,8 @@
+import { compileFlightInput } from '../build-flight.mjs';
+import { FlightInput } from '../src/flight-input.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decodeOriginalFrame, ORIGINAL_PACKET_BYTES, OriginalSceneHistory, originalInput, markedSpellCycle, markedSpellHand, preferenceKeyCode, domCodeToPreferenceKey, FlightMouse, PREFERENCE_KEY_SLOTS, DEFAULT_PREFERENCE_KEYS, sourceMenuKeys, sourceMapKey, sourceKeyChoices, sourceAudioShortcut, sourceDisplayShortcut, sourceViewportShortcut, mapGestureAdmitted, MapMouseChord } from '../src/original-adapter.ts';
+import { decodeOriginalFrame, ORIGINAL_PACKET_BYTES, OriginalSceneHistory, originalInput, markedSpellCycle, markedSpellHand, preferenceKeyCode, domCodeToPreferenceKey, PREFERENCE_KEY_SLOTS, DEFAULT_PREFERENCE_KEYS, sourceMenuKeys, sourceMapKey, sourceKeyChoices, sourceAudioShortcut, sourceDisplayShortcut, sourceViewportShortcut, mapGestureAdmitted, MapMouseChord } from '../src/original-adapter.ts';
 
 test('source F5/F6 audio shortcuts consume only unmodified press edges', () => {
   for (const [code, expected] of [['F5', 'toggle_sound'], ['F6', 'toggle_music']] as const) {
@@ -72,8 +74,25 @@ test('map binding translates every native preference key to a physical browser c
   for (const key of DEFAULT_PREFERENCE_KEYS) assert.equal(domCodeToPreferenceKey(preferenceKeyCode(key)!), key);
 });
 
+const module = new WebAssembly.Module(compileFlightInput());
+
+test('controller edges, neutral transitions and held pitch use native sampling', () => {
+  const pad = new FlightInput(module);
+  assert.deepEqual(pad.triggers(1,0), {held:1,pressed:1});
+  for (let i=0; i<60; i++) assert.deepEqual(pad.triggers(1,0), {held:1,pressed:0});
+  assert.deepEqual(pad.triggers(1,1), {held:3,pressed:2});
+  assert.deepEqual(pad.triggers(0,0), {held:0,pressed:0});
+  pad.motion(40,60,100,false);
+  assert.equal(pad.sticks([0,0,.1,.1],false),undefined);
+  assert.equal(pad.sample(false,false).roll,16);
+  assert.deepEqual(pad.sticks([0,-1,0,1],false),{roll:0,pitch:-127,throttle:127,strafe:0});
+  assert.equal(pad.sticks([0,-1,0,1],true)?.pitch,127);
+  assert.equal(pad.sticks([],false),undefined);
+  assert.equal(pad.sample(false,false).roll,0);
+});
+
 test('one physical movement holds the desktop steering position across flight and catch-up turns', () => {
-  const mouse = new FlightMouse();
+  const mouse = new FlightInput(module);
   const keys = new Set(['KeyW']);
   const axes = (low: boolean, invert = false) => {
     const { roll, pitch } = mouse.sample(invert, low);
@@ -95,7 +114,7 @@ test('one physical movement holds the desktop steering position across flight an
 });
 
 test('sub-pixel samples move the assistance pointer even before a command changes', () => {
-  const mouse = new FlightMouse();
+  const mouse = new FlightInput(module);
   assert.equal(mouse.motion(NaN, 1, 100, true), false);
   mouse.motion(1, 1, 50, true);
   const first = mouse.sample(false, true);

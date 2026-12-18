@@ -2,7 +2,8 @@
 use std::{io::Read, path::PathBuf, process::ExitCode};
 
 use sim_core::{
-    authored_world::{AuthoredRuntimePackageResolver, PackageSetKind, package_set_kind},
+    authored_world::AuthoredRuntimePackageResolver,
+    game_packages::{PackageSetKind, package_set_kind},
     game_definition::{RuntimeFlowDefinition, WorkspaceStore, game_manifest::GameManifest},
 };
 

@@ -3,6 +3,7 @@
 import argparse
 from pathlib import Path
 import subprocess
+import re
 
 ROOT = Path(__file__).resolve().parents[2]
 BROWSER = ROOT / "clients/browser"
@@ -25,7 +26,21 @@ def run(*args, cwd=ROOT):
     subprocess.run(args, cwd=cwd, check=True)
 
 
+def check_authored_dependencies():
+    """Guard direct imports at the authored-world boundary, including nested Rust use groups."""
+    forbidden = re.compile(r"\b(?:campaign|mc2(?:_\w+)?|adapter)\s*::|::\s*(?:campaign|mc2(?:_\w+)?|adapter)\b")
+    paths = [ROOT / "crates/sim-definition/src/authored_world.rs",
+             *(ROOT / "crates/sim-core/src/authored_world").rglob("*.rs")]
+    for path in paths:
+        code = re.sub(r"//[^\n]*|/\*.*?\*/", "", path.read_text(), flags=re.S)
+        if match := forbidden.search(code):
+            line = code.count("\n", 0, match.start()) + 1
+            raise SystemExit(f"Authored runtime imports campaign adapter at {path.relative_to(ROOT)} line {line}")
+    print("Authored package and session dependency check passed", flush=True)
+
+
 def main():
+    check_authored_dependencies()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--compatibility", action="store_true",
                         help="run all Rust and browser tests, including installed campaign and host checks")

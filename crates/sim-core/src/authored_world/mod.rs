@@ -18,8 +18,6 @@ mod firefly_shots;
 mod house;
 mod impact_terrain;
 mod loadout;
-mod package_kind;
-mod strict_package_kind;
 mod pickup;
 mod portal;
 mod presentation;
@@ -28,8 +26,8 @@ mod replay;
 mod resolver;
 mod scenery;
 mod semantic_input;
-pub use package_kind::{PackageSetKind, has_authored_manifest, package_set_kind};
-pub use strict_package_kind::package_set_kind_strict;
+// Preserve the pre-existing package discovery API for downstream games.
+pub use crate::game_packages::{PackageSetKind, has_authored_manifest, package_set_kind, package_set_kind_strict};
 pub use replay::AuthoredSaveKind;
 pub use resolver::AuthoredRuntimePackageResolver;
 pub use semantic_input::semantic_player_command;
@@ -649,7 +647,7 @@ impl AuthoredMission {
             .filter(|(_, row)| row.alive())
             .map(|(&slot, _)| slot)
             .collect();
-        self.source_global_rng = crate::campaign::source_rng::next_rng32(self.source_global_rng);
+        self.source_global_rng = crate::world::rng::next_rng32(self.source_global_rng);
         if let Some((tier, cost)) = self
             .loadout
             .visit(buttons, self.mana, self.player_life >= 0)
@@ -975,7 +973,7 @@ impl AuthoredMission {
                                 && arrow.control_flags & 2 == 0
                             {
                                 self.source_global_rng =
-                                    crate::campaign::source_rng::next_rng32(self.source_global_rng);
+                                    crate::world::rng::next_rng32(self.source_global_rng);
                                 Some(self.source_global_rng)
                             } else {
                                 None

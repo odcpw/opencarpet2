@@ -223,28 +223,7 @@ fn tile_index(tile: Tile) -> usize {
     usize::from(tile.x) + usize::from(tile.y) * 256
 }
 
-pub(crate) fn material_mask(tile_type: u8) -> u32 {
-    match tile_type {
-        0 => 1,
-        1 => 2,
-        2 => 4,
-        3 => 8,
-        4 => 0x10,
-        5 => 0x20,
-        8 => 0x100,
-        9 => 0x200,
-        10 => 0x10_0000,
-        11 => 0x20_0000,
-        12 => 0x40_0000,
-        13 | 14 => 0,
-        15..=20 | 28..=34 => 0x400,
-        21 | 22 | 24 => 0x2_0000,
-        23 => 0x4_0000,
-        25 | 27 => 0x8_0000,
-        26 => 0x1_0000,
-        _ => 0x80_0000,
-    }
-}
+pub(crate) use sim_definition::terrain_geometry::material_mask;
 
 fn wrapping_i16(value: i32) -> i16 {
     let bytes = value.to_le_bytes();

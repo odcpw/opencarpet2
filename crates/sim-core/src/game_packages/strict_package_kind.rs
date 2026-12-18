@@ -136,6 +136,11 @@ mod tests {
             package_set_kind_strict(std::slice::from_ref(&authored)).unwrap(),
             PackageSetKind::Authored
         );
+        for selection in [package_set_kind_strict, super::super::package_set_kind] {
+            assert_eq!(selection(&owners), Ok(PackageSetKind::Mc2));
+            assert_eq!(selection(std::slice::from_ref(&authored)), Ok(PackageSetKind::Authored));
+            assert!(selection(&[authored.clone(), owners[0].clone()]).is_err());
+        }
         let error = package_set_kind_strict(&[owners[0].clone(), authored.clone()]).unwrap_err();
         assert!(
             error.contains("cannot be mixed") && error.contains(&authored.display().to_string())

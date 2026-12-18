@@ -106,17 +106,7 @@ pub(crate) fn delivered_entity_to_point(
         )
 }
 
-/// Once the adapter resolves the live target, form 4 compares its parent and
-/// signed XY. Subtract in 32 bits, including across the signed map seam.
-pub(crate) fn owned_target_reached_destination(
-    player_owns_target: bool,
-    position: (i16, i16),
-    destination: (i16, i16),
-) -> bool {
-    player_owns_target
-        && (i32::from(destination.0) - i32::from(position.0)).abs() <= 768
-        && (i32::from(destination.1) - i32::from(position.1)).abs() <= 768
-}
+use crate::combat::collision::owned_target_reached_destination;
 
 /// Read the current occupant at the bound source address. Authored spells,
 /// creatures and ordinary actors can own their mutable position and parent

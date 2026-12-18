@@ -187,17 +187,7 @@ pub struct SourceArena {
     hosted_world_origins: BTreeMap<u16, (u32, u16)>,
 }
 
-/// Source 68BF0 root update, shared by authored and MC2 raw families.
-pub(crate) fn advance_raw_creature_proximity(row: &mut EntitySnapshot, player: Position) -> Option<u8> {
-    let mut countdown = crate::native_world::creatures::proximity::ProximityCountdown {
-        remaining: row.record[61],
-        delay: row.record[62],
-    };
-    let inherited = countdown.step(row.life, row.control_flags, row.position, player);
-    row.record[61] = countdown.remaining;
-    row.record[62] = countdown.delay;
-    inherited
-}
+use crate::native_world::creatures::proximity::advance_raw_creature_proximity;
 
 impl SourceArena {
     /// Check saved source-address sidecars without requiring historical

@@ -1,3 +1,4 @@
+import { flightRenderer, releaseFlightScene } from '../flight-renderer';
 import { LivingWorms } from './living-worms';
 import { releaseFlightBuffers } from './living-recovery';
 import { LivingAir, caveAirGlsl } from './living-air';
@@ -99,6 +100,7 @@ export class TributeWorldRenderer {
   private readonly worms?: LivingWorms;
   private readonly mushrooms?: LivingMushrooms;
   readonly flightHud?: LivingHud;
+  private readonly hudQuad = new THREE.PlaneGeometry(2, 2);
   private readonly hudScene = new THREE.Scene();
   private readonly hudCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
@@ -234,11 +236,9 @@ export class TributeWorldRenderer {
     this.mapDivider = assetBytes(blob, manifest.palette.clrn, 4096)[0]!;
     this.mapCave = manifest.map_type === 2;
 
-    this.renderer = new THREE.WebGLRenderer({ canvas, context });
-    this.renderer.autoClear = false;
+    this.renderer = flightRenderer(canvas, context);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.1;
-    this.renderer.setPixelRatio(1);
     const gl = this.renderer.getContext();
     const debug = gl.getExtension('WEBGL_debug_renderer_info');
     this.gpu = debug ? String(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL)) : String(gl.getParameter(gl.RENDERER));
@@ -420,7 +420,7 @@ export class TributeWorldRenderer {
           fragColor = vec4(texelFetch(palette, ivec2(idx, 0), 0).rgb, 1.);
         }`,
     });
-    this.hudScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.hudMaterial));
+    this.hudScene.add(new THREE.Mesh(this.hudQuad, this.hudMaterial));
 
     if (!voxel && new URLSearchParams(location.search).get('hud') !== 'classic')
       this.flightHud = new LivingHud(this.hudScene,this.biome);
@@ -904,6 +904,11 @@ export class TributeWorldRenderer {
     this.worms?.dispose();
     this.mushrooms?.dispose();
     this.flightHud?.dispose();
+    this.hudQuad.dispose();
+    this.hudMaterial.dispose();
+    this.palette.dispose();
+    this.hud.dispose();
+    this.transfer.dispose();
     this.vfx.dispose();
     this.water.dispose();
     this.caveDetails?.dispose();
@@ -911,7 +916,6 @@ export class TributeWorldRenderer {
     this.caveLighting?.dispose();
     this.terrain.dispose();
     this.sky.dispose();
-    this.renderer.resetState();
-    this.renderer.dispose();
+    releaseFlightScene(this.renderer);
   }
 }

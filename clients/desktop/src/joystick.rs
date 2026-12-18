@@ -22,13 +22,8 @@ pub struct RawJoystickState {
     pub standard: u16,
 }
 
-#[derive(Clone, Copy)]
-pub struct JoystickFlight {
-    pub roll: i8,
-    pub pitch: i8,
-    pub strafe: i8,
-    pub throttle: i8,
-}
+pub use sim_core::flight_input::StickFlight as JoystickFlight;
+use sim_core::flight_input::{stick, trigger, press_edges};
 
 pub struct InputContext {
     pub focused: bool,
@@ -210,16 +205,6 @@ pub fn direction(key: i32) -> Option<(i32, i32)> {
     }
 }
 
-fn stick(x: i16, y: i16) -> (f32, f32) {
-    let (x, y) = (f32::from(x) / 32767.0, f32::from(y) / 32767.0);
-    let radius = x.hypot(y);
-    if radius <= 0.15 {
-        return (0.0, 0.0);
-    }
-    let factor = ((radius - 0.15) / 0.85).min(1.0) / radius;
-    (x * factor, y * factor)
-}
-
 impl JoystickInput {
     fn update_standard(
         &mut self,
@@ -233,11 +218,8 @@ impl JoystickInput {
         let buttons = if active { raw.buttons } else { 0 };
         let chord = L3 | R3;
         let edge = buttons & !self.buttons;
-        let triggers = [active && raw.lt > 6553, active && raw.rt > 6553];
-        self.trigger_pressed = [
-            triggers[0] && !self.trigger_held[0],
-            triggers[1] && !self.trigger_held[1],
-        ];
+        let triggers = [active && trigger(raw.lt), active && trigger(raw.rt)];
+        self.trigger_pressed = press_edges(self.trigger_held, triggers);
         self.trigger_held = triggers;
         if buttons & chord == chord && self.buttons & chord != chord {
             let action = Action::Key(SC_F10);
@@ -245,7 +227,7 @@ impl JoystickInput {
             events.push_back(action.event(false, input.pointer));
         }
         let (lx, ly) = stick(raw.strafe, raw.throttle);
-        let (rx, ry) = stick(raw.roll, raw.pitch);
+
         let mut pointer = input.pointer;
         let flight = input.steering && !input.console;
         if active && !flight && !input.spells && !input.console {
@@ -371,15 +353,11 @@ impl JoystickInput {
         self.stick_step = step;
         self.active = active;
         self.buttons = buttons;
-        let curve = |axis: f32| (axis * axis.abs().powf(0.4) * 127.0).round() as i8;
-        (active && flight && (lx != 0.0 || ly != 0.0 || rx != 0.0 || ry != 0.0)).then(|| {
-            JoystickFlight {
-                roll: curve(rx),
-                pitch: curve(if prefs.invert_mouse { ry } else { -ry }),
-                throttle: (-ly * 127.0).round() as i8,
-                strafe: (lx * 127.0).round() as i8,
-            }
-        })
+        if active && flight {
+            JoystickFlight::sample((lx, ly), stick(raw.roll, raw.pitch), prefs.invert_mouse)
+        } else {
+            None
+        }
     }
 }
 

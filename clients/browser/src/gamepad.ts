@@ -1,3 +1,5 @@
+import type { FlightInput } from './flight-input';
+
 /** Xbox, DualSense and Steam Deck use the browser's standard layout. */
 export const padButton = {
   a: 0, b: 1, x: 2, y: 3, lb: 4, rb: 5, lt: 6, rt: 7,
@@ -24,12 +26,18 @@ export class GamepadPoller {
   rightAim: [number, number] = [0, 0];
   consolePressed = false;
 
-  poll(): void {
+  get axes(): readonly number[] { return this.pad?.axes ?? []; }
+
+  poll(flight?: FlightInput): void {
     const standard = typeof navigator.getGamepads === 'function' ? Array.from(navigator.getGamepads()) : [];
     this.pad = document.hasFocus() ? standard.find(pad => pad?.connected && pad.mapping === 'standard') ?? null : null;
-    const buttons = this.pad?.buttons.slice(0, 16).reduce((mask, button, index) =>
+    let buttons = this.pad?.buttons.slice(0, 16).reduce((mask, button, index) =>
       ((index === padButton.lt || index === padButton.rt) ? button.value > .2 : button.pressed) ? mask | (1 << index) : mask, 0) ?? 0;
+    const trigger = flight?.triggers(this.pad?.buttons[padButton.lt]?.value ?? 0, this.pad?.buttons[padButton.rt]?.value ?? 0);
+    const triggerMask = 3 << padButton.lt;
+    if (trigger) buttons = (buttons & ~triggerMask) | (trigger.held << padButton.lt);
     this.edges = buttons & ~this.buttons;
+    if (trigger) this.edges = (this.edges & ~triggerMask) | (trigger.pressed << padButton.lt);
     this.releases = this.buttons & ~buttons;
     this.buttons = buttons;
     const axes = this.pad?.axes ?? [];

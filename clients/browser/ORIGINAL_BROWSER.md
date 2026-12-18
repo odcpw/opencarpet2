@@ -216,6 +216,12 @@ build. A custom `CARGO_TARGET_DIR` changes the source path for `sim_capi.wasm`.
 The prior streamed PoC is retained with `--renderer indexed`. It shares controls
 and uses Rust's software world renderer. The optional Modern mesh consumer is described below.
 
+Desktop and browser builds use the same Rust steering and controller code in
+`crates/sim-input/src/flight.rs`. The pinned toolchain includes
+`wasm32-unknown-unknown`. Vite compiles that input module and embeds it in
+the hashed player, including the multiplayer client. No extra HTTP request
+is needed. The solo campaign presenter also needs `wasm32-wasip1`.
+
 From `clients/browser/`, after `pnpm install --frozen-lockfile`:
 
 ```sh

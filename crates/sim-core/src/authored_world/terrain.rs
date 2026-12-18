@@ -1,5 +1,5 @@
 //! Package-owned terrain sampled by the same fixed-point flight and contact code as MC2.
-use crate::mc2_terrain::{interpolate_cave, interpolate_ground, material_mask};
+use sim_definition::terrain_geometry::{interpolate_cave, interpolate_ground, material_mask};
 use crate::{FlightWorld, Position, Tile};
 use sim_definition::authored_world::AuthoredTerrain;
 use std::cell::Cell;

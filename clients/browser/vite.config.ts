@@ -1,8 +1,12 @@
+import { compileFlightInput } from "./build-flight.mjs";
 import { defineConfig } from "vite";
 import { resolve } from "node:path";
 import { readFileSync } from "node:fs";
 
 export default defineConfig(({ mode }) => ({
+  define: mode === "original" || mode === "development"
+    ? { __FLIGHT_INPUT_WASM__: JSON.stringify(compileFlightInput().toString("base64")) }
+    : {},
   base: mode === "gates" ? "./" : "/",
   publicDir: mode === "gates" ? false : "public",
   plugins: mode === "gates" ? [{

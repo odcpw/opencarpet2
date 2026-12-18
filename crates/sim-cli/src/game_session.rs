@@ -438,11 +438,11 @@ impl Stream {
         match command {
             Command::Discover => {
                 let kind = if self.resolver.is_some() {
-                    Some(sim_core::authored_world::PackageSetKind::Mc2)
+                    Some(sim_core::game_packages::PackageSetKind::Mc2)
                 } else {
                     self.manifest_packages.as_ref().and_then(|packages| {
                         let roots = packages.iter().map(|p| p.package.clone()).collect::<Vec<_>>();
-                        sim_core::authored_world::package_set_kind(&roots).ok()
+                        sim_core::game_packages::package_set_kind(&roots).ok()
                     })
                 };
                 Ok(discovery::describe(
@@ -457,8 +457,8 @@ impl Stream {
                 let packages = packages.or_else(|| self.resolver.is_none().then(|| self.manifest_packages.clone()).flatten());
                 if let Some(inputs) = packages.as_ref() {
                     let roots=inputs.iter().map(|input|input.package.clone()).collect::<Vec<_>>();
-                    if sim_core::authored_world::package_set_kind(&roots).map_err(|error|StreamError::new("PACKAGE_SET_ERROR",error))?
-                        == sim_core::authored_world::PackageSetKind::Authored {
+                    if sim_core::game_packages::package_set_kind(&roots).map_err(|error|StreamError::new("PACKAGE_SET_ERROR",error))?
+                        == sim_core::game_packages::PackageSetKind::Authored {
                         if self.resolver.is_some() || inputs.iter().any(|input|input.owner_cache.is_some() || input.gameplay_cache_path.is_some()) {
                             return Err(StreamError::new("INVALID_PACKAGE_SET","authored set cannot replace a resolver or use MC2 caches"));
                         }
@@ -700,8 +700,8 @@ impl Stream {
                 }
                 if let Some(inputs) = packages.as_ref() {
                     let roots=inputs.iter().map(|input|input.package.clone()).collect::<Vec<_>>();
-                    if sim_core::authored_world::package_set_kind(&roots).map_err(|error|StreamError::new("PACKAGE_SET_ERROR",error))?
-                        == sim_core::authored_world::PackageSetKind::Authored {
+                    if sim_core::game_packages::package_set_kind(&roots).map_err(|error|StreamError::new("PACKAGE_SET_ERROR",error))?
+                        == sim_core::game_packages::PackageSetKind::Authored {
                         if inputs.iter().any(|input|input.owner_cache.is_some() || input.gameplay_cache_path.is_some()) {
                             return Err(StreamError::new("INVALID_PACKAGE_SET","authored set cannot use MC2 caches"));
                         }

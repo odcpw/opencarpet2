@@ -77,13 +77,14 @@ impl Archers {
         if slot == 0 || max_life <= 0 || self.0.contains_key(&slot) {
             return Err("invalid or repeated Archer slot".into());
         }
-        let packet = crate::native_world::creatures::archer::mc2::archer_constructor_payload(
+        let packet = archer::spawn_archer(
             slot,
             slot.wrapping_add(global_rng as u16),
             slot,
             slot as u8,
             position,
             max_life,
+            archer::ArcherSpawnBinding { descriptor: 75, idle: 0 },
         );
         let source = packet.into_class5_source();
         let state = ArcherRuntime {
@@ -231,7 +232,7 @@ impl Archers {
                 if source.source_byte_3e & 7 == 0 {
                     if source.mana > 0 {
                         source.entity_rng =
-                            crate::campaign::source_rng::next_rng16(source.entity_rng);
+                            crate::world::rng::next_rng16(source.entity_rng);
                     }
                     death = Some((source.position, source.yaw, source.mana));
                     source.drawing_enabled = false;

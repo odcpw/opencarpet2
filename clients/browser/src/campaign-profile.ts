@@ -10,6 +10,9 @@ export class CampaignProfile {
   private readonly slots = new Directory([]);
   private readonly published = new Map<string, File>();
 
+  // A failed transaction leaves all its files dirty. Avoid retrying the
+  // same write on every menu frame until the user retries or saves again.
+  private attempted = new Map<string, File>();
   private constructor(private readonly db: IDBDatabase) {
     this.directory.contents.set('slots', this.slots);
     db.onversionchange = () => db.close();
@@ -43,21 +46,29 @@ export class CampaignProfile {
     return profile;
   }
 
-  flush(): Promise<void> | undefined {
+  flush(retry = false): Promise<void> | undefined {
     const changed: [string, File][] = [];
     for (const name of names) {
       const file = this.folder(name).contents.get(name);
       if (file instanceof File && file !== this.published.get(name)) changed.push([name, file]);
     }
-    if (!changed.length) return;
+    if (!changed.length || (!retry && changed.every(([key, file]) => this.attempted.get(key) === file))) return;
+    this.attempted = new Map(changed);
     return new Promise<void>((resolve, reject) => {
       const tx = this.db.transaction('profile', 'readwrite');
       tx.onabort = () => reject(tx.error);
       tx.oncomplete = () => {
         for (const [name, file] of changed) this.published.set(name, file);
+        this.attempted.clear();
         resolve();
       };
-      for (const [name, file] of changed) tx.objectStore('profile').put(file.data, name);
+      try {
+        for (const [name, file] of changed) tx.objectStore('profile').put(file.data, name);
+      } catch (error) {
+        // Synchronous failures may leave earlier writes queued.
+        try { tx.abort(); } catch { /* The transaction already ended. */ }
+        reject(error);
+      }
     });
   }
 }

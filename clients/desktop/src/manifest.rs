@@ -5,14 +5,14 @@ use crate::runtime_kind::RuntimeKind;
 /// adapter remains responsible for complete package validation.
 pub fn package_set_kind(manifest: &ResolvedManifest) -> Result<RuntimeKind, String> {
     let roots = manifest.packages.iter().map(|package| std::path::PathBuf::from(&package.package_dir)).collect::<Vec<_>>();
-    Ok(match sim_core::authored_world::package_set_kind_strict(&roots)? {
-        sim_core::authored_world::PackageSetKind::Mc2 => {
+    Ok(match sim_core::game_packages::package_set_kind_strict(&roots)? {
+        sim_core::game_packages::PackageSetKind::Mc2 => {
             if manifest.authored_game_workspace_path.is_some() {
                 return Err("authored game workspace requires authored packages".into());
             }
             RuntimeKind::Mc2
         },
-        sim_core::authored_world::PackageSetKind::Authored => RuntimeKind::Authored,
+        sim_core::game_packages::PackageSetKind::Authored => RuntimeKind::Authored,
     })
 }
 

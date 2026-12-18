@@ -2,12 +2,13 @@ import type { OwnerFiles } from './owner-campaign';
 import type { LocalReply } from './original-local-runtime';
 import type { DownloadPlan, MissionArt, TransferProgress } from './campaign-downloads';
 
+type StorageStatus = 'saved' | 'failed' | 'unavailable';
 export interface CampaignReceiver {
   plan: () => DownloadPlan;
   living: () => boolean;
   progress: (transfer: TransferProgress) => void;
   art: (art: MissionArt) => void;
-  storageUnavailable: () => void;
+  storageStatus: (state: StorageStatus) => void;
 }
 
 /** Worker transport for the same Original renderer and input API. */
@@ -19,9 +20,9 @@ export function createLocalGameClient(base?: string, owner?: OwnerFiles, campaig
     reject: (error: Error) => void; resolve: (reply: LocalReply) => void; touch?: () => void;
   }>();
   worker.onmessage = ({ data }: MessageEvent<LocalReply & {
-    id: number; storageUnavailable?: boolean; progress?: TransferProgress; art?: MissionArt;
+    id: number; storageStatus?: StorageStatus; progress?: TransferProgress; art?: MissionArt;
   }>) => {
-    if (data.storageUnavailable) campaign?.storageUnavailable();
+    if (data.storageStatus) campaign?.storageStatus(data.storageStatus);
     else if (data.progress) {
       for (const request of pending.values()) request.touch?.();
       campaign?.progress(data.progress);
@@ -67,6 +68,7 @@ export function createLocalGameClient(base?: string, owner?: OwnerFiles, campaig
   let sequence = 0;
   return {
     request,
+    retryStorage() { worker.postMessage({ control: { action: 'retry_storage' } }); },
     sendControl(control: object) {
       if (failed) throw failed;
       worker.postMessage({ control });

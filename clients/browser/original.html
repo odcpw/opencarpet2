@@ -14,6 +14,8 @@
     body[data-renderer=geometry] #stage{width:100vw;height:100dvh;aspect-ratio:auto}
     #game-surface{position:absolute;inset:0}
     #native-menu{position:absolute;inset:50% auto auto 50%;transform:translate(-50%,-50%);width:min(100%,calc(100dvh * 4 / 3));height:auto;aspect-ratio:4/3;z-index:6}
+    #storage-warning:not([hidden]){position:absolute;z-index:20;bottom:max(12px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);display:flex;gap:12px;align-items:center;width:max-content;max-width:90%;padding:10px 14px;color:#ffe9bb;background:#24180df7;border:1px solid #be9859;border-radius:5px;font:15px/1.35 Georgia,serif}
+    #storage-retry{white-space:nowrap}
     #boot-overlay{position:absolute;inset:0;z-index:10;display:grid;place-items:center;background:radial-gradient(circle at 50% 40%,#1c160eeb,#090908f8);padding:24px}
     #boot-overlay[hidden]{display:none!important}
     .boot-card{width:min(440px,100%);padding:26px 28px;background:linear-gradient(180deg,#1a1610f5,#0e0d0bf8);border:1px solid #a8874a;border-radius:6px;box-shadow:0 18px 60px #000c;text-align:center}
@@ -222,6 +224,7 @@
 </head>
 <body data-native-mode="pending">
   <main id="stage" aria-label="Original Magic Carpet II game">
+    <aside id="storage-warning" role="alert" hidden><span id="storage-message"></span><button id="storage-retry" type="button">Retry save</button></aside>
     <div id="game-surface">
       <canvas id="original" tabindex="0" aria-label="Level 1 game view"></canvas>
       <span id="spell-cursor" aria-hidden="true" hidden></span>

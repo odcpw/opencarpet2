@@ -228,7 +228,7 @@ impl Fireflies {
                 visit.death_burst = row.state.control_flags & 0x10_0000 == 0;
                 if row.source.mana > 0 {
                     row.source.entity_rng =
-                        crate::campaign::source_rng::next_rng16(row.source.entity_rng);
+                        crate::world::rng::next_rng16(row.source.entity_rng);
                     visit.death = Some((row.source.position, row.source.yaw, row.source.mana));
                 } else {
                     visit.death = Some((row.source.position, row.source.yaw, 0));

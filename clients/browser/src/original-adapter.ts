@@ -137,44 +137,6 @@ export function domCodeToPreferenceKey(code: string): string | null {
   return Object.hasOwn(NAMED_DOM_CODE_TO_PREFERENCE_KEY, code) ? NAMED_DOM_CODE_TO_PREFERENCE_KEY[code]! : null;
 }
 
-// Both players keep a virtual pointer in hundredths of a source pixel.
-// Sampling it never consumes motion. Only another movement or an explicit
-// recenter changes the pilot's steering position.
-export class FlightMouse {
-  private x = 0;
-  private y = 0;
-  private readonly observation = new DataView(new ArrayBuffer(8));
-
-  clear(): void { this.x = this.y = 0; }
-
-  motion(dx: number, dy: number, sensitivity: number, low: boolean): boolean {
-    if (!Number.isFinite(dx) || !Number.isFinite(dy)) return false;
-    const scale = Number.isFinite(sensitivity) ? Math.max(10, Math.min(400, sensitivity)) : 100;
-    const half = low ? 20000 : 24000;
-    const x = Math.max(-32000, Math.min(31800, this.x + dx * scale));
-    const y = Math.max(-half, Math.min(half - 200, this.y + dy * scale));
-    const changed = this.x !== x || this.y !== y;
-    this.x = x;
-    this.y = y;
-    return changed;
-  }
-
-  sample(invert: boolean, low: boolean) {
-    const half = low ? 200 : 240;
-    const y = invert ? this.y : -this.y;
-    const limit = (v: number) => Math.max(-127, Math.min(127, v)) || 0;
-    const axis = (position: number, extent: number) => limit(Math.trunc(Math.trunc(position / 100) * 128 / extent));
-    // F2 compares the precise pointer before integer command quantization.
-    // The runtime accepts two IEEE-754 single precision bit patterns.
-    const precise = (position: number, extent: number) =>
-      limit(Math.fround(position) * Math.fround(128 / (extent * 100)));
-    this.observation.setFloat32(0, precise(this.x, 320));
-    this.observation.setFloat32(4, precise(y, half));
-    return { roll: axis(this.x, 320), pitch: axis(y, half),
-      observation: [this.observation.getUint32(0), this.observation.getUint32(4)] };
-  }
-}
-
 /** PlayerInput's physical aliases and the six saved menu/modifier slots. */
 export function sourceMenuKeys(held: ReadonlySet<string>, bindings: readonly (string | null)[]) {
   const down = (slot: number, fallback: string) => held.has(bindings[slot] ?? fallback);

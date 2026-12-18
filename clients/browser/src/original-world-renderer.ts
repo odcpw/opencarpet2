@@ -1,3 +1,4 @@
+import { flightRenderer, releaseFlightScene } from './flight-renderer';
 import * as THREE from 'three';
 import { WorldFrameMotion, REPAINTED_FOG_START, REPAINTED_SPRITE_RANGE, admitsLandscapeSprite, admitsReflection, admitsSprite, assetBytes, buildShadowSprite, mapScreenToHudPoint, orderReflectionRows, outdoorPainterRanks, reflectiveMaterial, interpolateWorldSprite, landscapeSpritePixelMode, applySourceProjection, sourceViewportRect, wrappedDelta, TmapPixelState, TmapDrawGate, type SourceViewportRect, type TmapPixels, type TmapDraw, type TerrainPlanes, type WorldAssetManifest, type WorldFrame, type WorldSprite } from './original-world-data';
 import type { HudGeometryPlan } from './original-hud';
@@ -622,8 +623,8 @@ export class OriginalWorldRenderer {
     const tiles = new THREE.DataArrayTexture(art?.terrain ?? assetBytes(blob, manifest.terrain.indices, 152 * 1024), tileSize, tileSize, 152);
     tiles.format = THREE.RedFormat; tiles.type = THREE.UnsignedByteType; tiles.colorSpace = THREE.NoColorSpace;
     tiles.minFilter = tiles.magFilter = THREE.NearestFilter; tiles.generateMipmaps = false; tiles.needsUpdate = true;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
-    this.renderer.autoClear = false; this.renderer.toneMapping = THREE.NoToneMapping; this.renderer.setPixelRatio(1);
+    this.renderer = flightRenderer(canvas);
+    this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.info.autoReset = false;
     const gl = this.renderer.getContext(), debug = gl.getExtension('WEBGL_debug_renderer_info');
     this.gpu = debug ? String(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL)) : String(gl.getParameter(gl.RENDERER));
@@ -1025,8 +1026,7 @@ export class OriginalWorldRenderer {
       material.dispose();
     }
     this.target.dispose(); this.reflectionTarget.dispose(); this.snapshot.dispose();
-    this.renderer.resetState();
-    this.renderer.dispose();
+    releaseFlightScene(this.renderer);
   }
 
   private queueFrame(): void {

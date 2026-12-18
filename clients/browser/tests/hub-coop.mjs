@@ -1,6 +1,8 @@
 // Requires a disposable, idle hub with an installed campaign and session pooling.
 // All browser contexts start empty. All game data must come from the one host.
 import assert from 'node:assert/strict';
+import endurance from './flight-endurance.cjs';
+import gestures from './flight-gestures.cjs';
 import { chromium } from '@playwright/test';
 
 const hub = process.env.MC2_TEST_HUB;
@@ -18,6 +20,10 @@ try {
   const options = password ? { httpCredentials: { username: 'pilot', password } } : {};
   const players = await Promise.all(Array.from({length: playerCount}, () => browser.newPage(options)));
   const [host] = players;
+  const seconds = Number(process.env.MC2_TEST_SECONDS ?? 0);
+  if (seconds) await players[1].addInitScript(endurance.trackGameStream);
+  if (seconds) for (const page of players) await page.addInitScript(endurance.installMonitor);
+  await players[1].addInitScript(gestures.installController);
   async function health() {
     const response = await host.request.get(new URL('/api/health', hub).href);
     assert.equal(response.status(), 200);
@@ -160,6 +166,12 @@ try {
   assert.ok(Math.abs(await games[0].evaluate(pitch)) <= 3);
   await players[1].keyboard.press('Backspace');
   await guestFrame.waitForFunction(() => Math.abs(((originalState.player_pose.display_pitch + 1024) & 2047) - 1024) <= 3);
+  await gestures.checkHands(players[1], guestFrame);
+  if (seconds) {
+    await endurance.reconnect(guestFrame, playerCount);
+    await endurance.soak(players, games, seconds);
+    assert.equal((await health()).mc2_pool.active, 1);
+  }
   console.log(`${playerCount} browser contexts advanced a shared ${mode} session in Living World and ${guestLook}.`);
 } finally {
   await browser.close();

@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-mod flight_mouse;
+use sim_core::flight_input::FlightMouse;
 #[cfg(test)]
 mod flight_input_tests;
 #[cfg(test)]
@@ -120,7 +120,7 @@ pub struct GameplayState {
     rendered_tick: Option<u64>,
     last_scene_error: Option<String>,
     last_high_scene_error: Option<String>,
-    flight_mouse: flight_mouse::FlightMouse,
+    flight_mouse: FlightMouse,
     joystick: Option<JoystickFlight>,
     pub mouse_x: i32,
     pub mouse_y: i32,
@@ -179,7 +179,7 @@ impl GameplayState {
             rendered_tick: None,
             last_scene_error: None,
             last_high_scene_error: None,
-            flight_mouse: flight_mouse::FlightMouse::default(),
+            flight_mouse: FlightMouse::default(),
             joystick: None,
             mouse_x: 320,
             mouse_y: 240,

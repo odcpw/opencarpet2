@@ -276,6 +276,7 @@ impl Mc2Pool {
         let id = format!("{:032x}", u128::from_ne_bytes(token));
         let bin = self.config.spawn_bin.as_ref().expect("validated binary");
         let mut command = Command::new(bin);
+        command.stdin(Stdio::null());
         for arg in &self.config.spawn_args {
             command.arg(
                 arg.replace("{port}", &port.to_string())
@@ -289,6 +290,9 @@ impl Mc2Pool {
                 .iter()
                 .any(|arg| Path::new(arg).ends_with("original_bridge.py"))
         {
+            // Keep the write end in Child. Even if the lobby crashes and
+            // Session::drop cannot run, EOF tells the bridge to shut down.
+            command.env("MC2_SERVER_PIPE", "1").stdin(Stdio::piped());
             let has_flag = |name: &str| {
                 self.config
                     .spawn_args
@@ -314,7 +318,7 @@ impl Mc2Pool {
             use std::os::windows::process::CommandExt;
             command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
         }
-        let child = command.stdin(Stdio::null()).spawn()?;
+        let child = command.spawn()?;
         Ok(Session {
             id,
             owner_key,

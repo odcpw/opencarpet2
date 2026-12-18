@@ -9,8 +9,7 @@ use super::secret_transition_abi::BoundaryTransitionReceipt;
 use super::*;
 #[path = "authored_runtime_abi.rs"]
 pub(super) mod authored_runtime_abi;
-#[path = "package_discriminator.rs"]
-mod package_discriminator;
+use sim_core::game_packages;
 #[path = "indexed_frame_abi.rs"]
 mod indexed_frame_abi;
 #[path = "authored_audio_abi.rs"]
@@ -2267,9 +2266,9 @@ pub extern "C" fn mc_game_runtime_bootstrap_package_set_json_v1(
             return Err(AbiError::new(MC_STATUS_UNSUPPORTED_VERSION, "unsupported installed package-set contract"));
         }
         let roots = request.packages.iter().map(|location| std::path::PathBuf::from(&location.package_dir)).collect::<Vec<_>>();
-        match package_discriminator::package_set_kind(&roots).map_err(|error| AbiError::new(MC_STATUS_INVALID_ARGUMENT, error))? {
-            package_discriminator::PackageSetKind::Mc2 => record.bootstrap_package_set(handle, generation, request_json, request_json_len),
-            package_discriminator::PackageSetKind::Authored => {
+        match game_packages::package_set_kind(&roots).map_err(|error| AbiError::new(MC_STATUS_INVALID_ARGUMENT, error))? {
+            game_packages::PackageSetKind::Mc2 => record.bootstrap_package_set(handle, generation, request_json, request_json_len),
+            game_packages::PackageSetKind::Authored => {
                 if request.authored_game_workspace_path.as_deref().is_some_and(|p| p.trim().is_empty())
                     || request.packages.iter().any(|location| location.package_dir.trim().is_empty()
                     || location.owner_cache_path.as_deref().is_some_and(|p| !p.is_empty())
@@ -2535,7 +2534,7 @@ fn load_runtime_replay_input(
         .map_err(|error| AbiError::new(MC_STATUS_INVALID_ARGUMENT, format!("invalid installed package-set JSON: {error}")))?;
     let roots = package_request.packages.iter().map(|item| std::path::PathBuf::from(&item.package_dir)).collect::<Vec<_>>();
     if package_request.request_contract == INSTALLED_PACKAGE_SET_CONTRACT
-        && package_discriminator::package_set_kind(&roots).map_err(|error| AbiError::new(MC_STATUS_INVALID_ARGUMENT, error))? == package_discriminator::PackageSetKind::Authored {
+        && game_packages::package_set_kind(&roots).map_err(|error| AbiError::new(MC_STATUS_INVALID_ARGUMENT, error))? == game_packages::PackageSetKind::Authored {
         if package_request.authored_game_workspace_path.as_deref().is_some_and(|p| p.trim().is_empty())
             || package_request.packages.iter().any(|item| item.package_dir.trim().is_empty()
             || item.owner_cache_path.as_deref().is_some_and(|p| !p.is_empty())

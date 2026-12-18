@@ -2234,7 +2234,7 @@ fn validate_against(
         }
     }
     if diagnostics.is_empty() && !authored_operations.is_empty() {
-        match crate::authored_world::apply_authored_batch(
+        match apply_world_edits(
             &proposed,
             &authored_operations,
             candidate_revision,
@@ -2326,7 +2326,7 @@ fn validate_against(
         }
     }
     if diagnostics.is_empty() && !authored_operations.is_empty() {
-        match crate::authored_world::apply_authored_batch(
+        match apply_world_edits(
             &candidate,
             &authored_operations,
             candidate_revision,
@@ -4553,5 +4553,22 @@ mod tests {
             "sha256:11200749e51e49d4a9f4be95ffa8f6c0636be87e36781481c89e6a0825232508"
         );
         let _ = fs::remove_dir_all(root);
+    }
+}
+
+fn apply_world_edits(
+    definition: &crate::GameDefinition,
+    operations: &[crate::DefinitionOperation],
+    revision: u64,
+) -> crate::Result<crate::GameDefinition> {
+    if revision < definition.revision() {
+        return Err(crate::DefinitionError::new(
+            crate::DefinitionErrorCode::InvalidSchema, "world.revision", "candidate revision moves backward",
+        ));
+    }
+    if definition.authored_world_edits().is_some() {
+        crate::authored_world::apply_authored_batch(definition, operations, revision)
+    } else {
+        crate::adapter::hosted_edits::apply(definition, operations, revision)
     }
 }

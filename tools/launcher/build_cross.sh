@@ -48,6 +48,7 @@ if [[ " $* " == *" macOS-"* ]]; then
   uv pip install --python "$base/venv/bin/python" ziglang==0.14.1
   cp tools/launcher/maccc "$base/maccc"
 fi
+if [[ ${MC2_PREPARE_ONLY:-0} == 1 ]]; then exit 0; fi
 source tools/launcher/build_web.sh
 for name in "$@"; do
   bash tools/launcher/cross_rust.sh "${triples[$name]}"

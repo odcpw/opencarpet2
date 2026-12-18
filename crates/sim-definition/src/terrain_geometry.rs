@@ -106,3 +106,28 @@ fn interpolate_cave_with_east_step(values: &[u8], x: u16, y: u16, east_step: u8)
     };
     (delta >> 3) + 32 * point
 }
+
+/// Material flags used by flight and projectile contacts on indexed terrain.
+#[must_use]
+pub const fn material_mask(tile_type: u8) -> u32 {
+    match tile_type {
+        0 => 1,
+        1 => 2,
+        2 => 4,
+        3 => 8,
+        4 => 0x10,
+        5 => 0x20,
+        8 => 0x100,
+        9 => 0x200,
+        10 => 0x10_0000,
+        11 => 0x20_0000,
+        12 => 0x40_0000,
+        13 | 14 => 0,
+        15..=20 | 28..=34 => 0x400,
+        21 | 22 | 24 => 0x2_0000,
+        23 => 0x4_0000,
+        25 | 27 => 0x8_0000,
+        26 => 0x1_0000,
+        _ => 0x80_0000,
+    }
+}

@@ -1,6 +1,6 @@
 //! The JSONL wire contract is shared by both package adapters.
 use super::*;
-use sim_core::authored_world::PackageSetKind;
+use sim_core::game_packages::PackageSetKind;
 use sim_core::game_definition::RuntimeFlowDefinition;
 use sim_core::game_runtime::RuntimeIdentity;
 

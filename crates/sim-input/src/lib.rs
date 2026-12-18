@@ -1,5 +1,6 @@
 //! Stable player-input wire contract and deterministic input recordings.
 
+pub mod flight;
 pub mod recording;
 
 /// Exact ten-byte player input payload consumed by the simulation.

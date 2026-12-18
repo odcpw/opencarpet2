@@ -5,6 +5,8 @@
 //! it never borrows a session, scheduler, or economy.
 
 pub(crate) mod mc2;
+mod spawn;
+pub(crate) use spawn::{ArcherConstructorPayload, ArcherSpawnBinding, spawn_archer};
 
 use crate::combat::actors::{consume_damage, inherit_linked_life};
 use crate::level_definition::ARCHER_CLASS_PROPERTIES;

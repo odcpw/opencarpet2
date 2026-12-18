@@ -97,7 +97,7 @@ impl AuthoredStream {
             Command::Discover => Ok(discovery::describe(
                 self.runtime.identity(),
                 Some(self.resolver.flow()),
-                Some(sim_core::authored_world::PackageSetKind::Authored),
+                Some(sim_core::game_packages::PackageSetKind::Authored),
             )),
             Command::Identity => Ok(json!(self.runtime.identity())),
             Command::Open { guard, packages } => {

@@ -232,7 +232,7 @@ impl HouseRecord {
 impl super::AuthoredMission {
     fn bury_house_footprint(&mut self, owner: u16, position: Position) {
         use super::Actor;
-        let cells = crate::world::terrain::disasters::mc2::burial::footprint_tiles(position, 5, 5);
+        let cells = crate::world::terrain::footprint_tiles(position, 5, 5);
         for (x, y) in cells {
             for slot in self.map_chains.entity_chain(x, y) {
                 if slot == owner {

@@ -61,6 +61,10 @@ pub struct EffectDefinition {
 }
 
 impl EffectDefinition {
+    /// Defaults for impacts supported by the authored-world package schema.
+    pub const IMPACT: Self = Self::new(EffectKind::Impact, 8, 400);
+    pub const RADIAL_EXPLOSION: Self = Self::new(EffectKind::RadialExplosion, 1, 400);
+
     pub(crate) const fn new(kind: EffectKind, lifetime_base: i32, damage: u16) -> Self {
         Self {
             kind,

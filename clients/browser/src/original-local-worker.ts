@@ -29,8 +29,18 @@ let downloads: CampaignDownloads | undefined;
 let profile: CampaignProfile | undefined;
 function sessionOnly(error: unknown) {
   console.warn('Campaign storage unavailable', error);
-  scope.postMessage({ storageUnavailable: true });
-  profile = undefined;
+  scope.postMessage({ storageStatus: 'unavailable' });
+}
+async function persist(retry = false) {
+  try {
+    const commit = profile?.flush(retry);
+    if (!commit && !retry) return;
+    await commit;
+    scope.postMessage({ storageStatus: 'saved' });
+  } catch (error) {
+    console.warn('Campaign changes have not been stored', error);
+    scope.postMessage({ storageStatus: 'failed' });
+  }
 }
 
 async function open(base?: string, filesFromDisc?: OwnerFiles): Promise<OriginalLocalRuntime> {
@@ -73,6 +83,10 @@ function deliver(id: number, reply: LocalReply) {
 }
 scope.onmessage = ({ data }: MessageEvent<Request | {control: Record<string, unknown>} | { input: Record<string, unknown>; sequence: number }>) => {
   if ('control' in data) {
+    if (data.control.action === 'retry_storage') {
+      tail = tail.then(() => persist(true));
+      return;
+    }
     tail = tail.then(async () => (await runtime)?.submitControl(data.control));
     return;
   }
@@ -102,7 +116,7 @@ scope.onmessage = ({ data }: MessageEvent<Request | {control: Record<string, unk
     if (reply.headers?.['X-Scene-Pending'] && data.path.includes('&wait=1') &&
         engine.waitForFrame(() => deliver(data.id, engine.request(data.path)))) return;
     if (profile && (data.path === '/frontend' || data.path === '/control')) {
-      await profile.flush()?.catch(sessionOnly);
+      await persist();
     }
     return reply;
   }).catch((error: unknown): LocalReply => ({

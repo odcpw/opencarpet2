@@ -1,7 +1,7 @@
 //! Shared creature fireball flight and source action-5 water splashes.
 use crate::{
     FlightWorld, Position,
-    campaign::mc2_rules::firefly::{
+    combat::creature_fireball::{
         FIREFLY_FIREBALL_LIFETIME_TICKS, FIREFLY_FIREBALL_PITCH_TURN_LIMIT,
         FIREFLY_FIREBALL_SPEED, FireflyFireballProjectile,
     },

@@ -57,3 +57,15 @@ impl ProximityCountdown {
         }
     }
 }
+
+/// Advance the proximity timer held on a live creature.
+pub(crate) fn advance_raw_creature_proximity(row: &mut crate::native_world::EntitySnapshot, player: Position) -> Option<u8> {
+    let mut countdown = ProximityCountdown {
+        remaining: row.record[61],
+        delay: row.record[62],
+    };
+    let inherited = countdown.step(row.life, row.control_flags, row.position, player);
+    row.record[61] = countdown.remaining;
+    row.record[62] = countdown.delay;
+    inherited
+}
