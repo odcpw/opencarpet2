@@ -1034,6 +1034,15 @@ impl<B: super::GameSessionBackend<Command = sim_session::GameCommand>> super::Ga
         ) {
             command.recenter = true;
         }
+        // With assistance on, the spell grid saves a centered pointer. This
+        // changes only steering, unlike the full stop produced by idle assist.
+        let center_on_open = self.player_preferences.current.flight_assistance
+            && !menu_open
+            && command.abandon_action == Some(sim_session::AbandonAction::OpenSpellMenu);
+        if center_on_open {
+            command.roll_axis = 0;
+            command.pitch_axis = 0;
+        }
         let session = self.session_mut().ok_or(PreferenceStepError::Unavailable)?;
         session.backend_mut().prepare_hud_frame(top_bar);
         session.backend_mut().prepare_palette_frame(brightness);
@@ -1043,6 +1052,8 @@ impl<B: super::GameSessionBackend<Command = sim_session::GameCommand>> super::Ga
             self.player_preferences.assistance = previous_assistance;
             self.player_preferences.assistance_sequence = previous_sequence;
             self.player_preferences.input_generation = previous_generation;
+        } else if center_on_open && session.backend().flight_assistance_menu_open() {
+            self.player_preferences.assistance_sequence = previous_sequence.wrapping_add(1);
         }
         result
     }

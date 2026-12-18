@@ -137,126 +137,41 @@ export function domCodeToPreferenceKey(code: string): string | null {
   return Object.hasOwn(NAMED_DOM_CODE_TO_PREFERENCE_KEY, code) ? NAMED_DOM_CODE_TO_PREFERENCE_KEY[code]! : null;
 }
 
-/** Scale and optionally invert a raw mouse movement axis using sensitivity (10..=400, default 100). */
-export function mouseAxisDelta(movement: number, sensitivity: number, invert: boolean, baseScale: number): number {
-  if (!Number.isFinite(movement) || !Number.isFinite(baseScale)) return 0;
-  const clamped = Number.isFinite(sensitivity) ? Math.max(10, Math.min(400, sensitivity)) : 100;
-  const delta = movement * (clamped / 100) * baseScale * (invert ? -1 : 1);
-  return delta === 0 ? 0 : delta;
-}
+// Both players keep a virtual pointer in hundredths of a source pixel.
+// Sampling it never consumes motion. Only another movement or an explicit
+// recenter changes the pilot's steering position.
+export class FlightMouse {
+  private x = 0;
+  private y = 0;
+  private readonly observation = new DataView(new ArrayBuffer(8));
 
-/**
- * Accumulates pointer-lock steering deltas and decays only the portion already
- * consumed by an acknowledged simulation tick, eliminating both dropped
- * sub-tick flicks and multi-tick exponential drift after stopping.
- */
-export class FlightMouseAccumulator {
-  private readonly decay: number;
-  private readonly snapThreshold: number;
-  private readonly maxAxis: number;
-  private activeX = 0;
-  private activeY = 0;
-  private pendingX = 0;
-  private pendingY = 0;
-  private inFlight = false;
-  private awaitingConsume = false;
-  private sentTick: bigint | null = null;
-  private sentAtMs = 0;
+  clear(): void { this.x = this.y = 0; }
 
-  constructor(decay = 0.2, snapThreshold = 0.75, maxAxis = 64) {
-    this.decay = decay;
-    this.snapThreshold = snapThreshold;
-    this.maxAxis = maxAxis;
-  }
-
-  private clamp(value: number): number {
-    return Math.max(-this.maxAxis, Math.min(this.maxAxis, value));
-  }
-
-  private decayAxis(value: number): number {
-    const next = value * this.decay;
-    return Math.abs(next) < this.snapThreshold ? 0 : next;
-  }
-
-  add(dx: number, dy: number): boolean {
+  motion(dx: number, dy: number, sensitivity: number, low: boolean): boolean {
     if (!Number.isFinite(dx) || !Number.isFinite(dy)) return false;
-    if (dx === 0 && dy === 0) return false;
-    const prevX = this.activeX + this.pendingX;
-    const prevY = this.activeY + this.pendingY;
-    const nextX = this.clamp(prevX + dx);
-    const nextY = this.clamp(prevY + dy);
-    this.pendingX = nextX - this.activeX;
-    this.pendingY = nextY - this.activeY;
-    return nextX !== prevX || nextY !== prevY;
+    const scale = Number.isFinite(sensitivity) ? Math.max(10, Math.min(400, sensitivity)) : 100;
+    const half = low ? 20000 : 24000;
+    const x = Math.max(-32000, Math.min(31800, this.x + dx * scale));
+    const y = Math.max(-half, Math.min(half - 200, this.y + dy * scale));
+    const changed = this.x !== x || this.y !== y;
+    this.x = x;
+    this.y = y;
+    return changed;
   }
 
-  peek(): { x: number; y: number } {
-    return {
-      x: this.clamp(this.activeX + this.pendingX),
-      y: this.clamp(this.activeY + this.pendingY),
-    };
-  }
-
-  hasActiveOrPending(): boolean {
-    return this.activeX !== 0 || this.activeY !== 0 || this.pendingX !== 0 || this.pendingY !== 0;
-  }
-
-  beginSend(): { x: number; y: number } {
-    this.activeX = this.clamp(this.activeX + this.pendingX);
-    this.activeY = this.clamp(this.activeY + this.pendingY);
-    this.pendingX = 0;
-    this.pendingY = 0;
-    this.inFlight = true;
-    this.awaitingConsume = false;
-    return { x: this.activeX, y: this.activeY };
-  }
-
-  finishSend(currentTick: bigint | null, nowMs: number): void {
-    this.inFlight = false;
-    if (this.activeX !== 0 || this.activeY !== 0) {
-      this.awaitingConsume = true;
-      this.sentTick = currentTick;
-      this.sentAtMs = nowMs;
-    } else {
-      this.awaitingConsume = false;
-      this.sentTick = null;
-    }
-  }
-
-  abortSend(): void {
-    this.inFlight = false;
-    if (this.activeX !== 0 || this.activeY !== 0) {
-      this.awaitingConsume = true;
-    }
-  }
-
-  onTickAdvanced(tick: bigint): boolean {
-    if (!this.awaitingConsume || this.inFlight) return false;
-    if (this.sentTick !== null && tick <= this.sentTick) return false;
-    this.activeX = this.decayAxis(this.activeX);
-    this.activeY = this.decayAxis(this.activeY);
-    this.awaitingConsume = false;
-    return true;
-  }
-
-  onFallbackTimer(nowMs: number, maxHoldMs = 42): boolean {
-    if (!this.awaitingConsume || this.inFlight) return false;
-    if (nowMs - this.sentAtMs < maxHoldMs) return false;
-    this.activeX = this.decayAxis(this.activeX);
-    this.activeY = this.decayAxis(this.activeY);
-    this.awaitingConsume = false;
-    return true;
-  }
-
-  clear(): void {
-    this.activeX = 0;
-    this.activeY = 0;
-    this.pendingX = 0;
-    this.pendingY = 0;
-    this.inFlight = false;
-    this.awaitingConsume = false;
-    this.sentTick = null;
-    this.sentAtMs = 0;
+  sample(invert: boolean, low: boolean) {
+    const half = low ? 200 : 240;
+    const y = invert ? this.y : -this.y;
+    const limit = (v: number) => Math.max(-127, Math.min(127, v)) || 0;
+    const axis = (position: number, extent: number) => limit(Math.trunc(Math.trunc(position / 100) * 128 / extent));
+    // F2 compares the precise pointer before integer command quantization.
+    // The runtime accepts two IEEE-754 single precision bit patterns.
+    const precise = (position: number, extent: number) =>
+      limit(Math.fround(position) * Math.fround(128 / (extent * 100)));
+    this.observation.setFloat32(0, precise(this.x, 320));
+    this.observation.setFloat32(4, precise(y, half));
+    return { roll: axis(this.x, 320), pitch: axis(y, half),
+      observation: [this.observation.getUint32(0), this.observation.getUint32(4)] };
   }
 }
 
@@ -384,7 +299,7 @@ export function sourceViewportShortcut(
 export function originalInput(keys: ReadonlySet<string>, mouseX = 0, mouseY = 0,
   casts: { selected?: boolean; left?: boolean; right?: boolean } = {},
   flightKeys?: readonly (string | null)[]): OriginalInput {
-  const axis = (value: number) => Math.max(-64, Math.min(64, Math.round(Number.isFinite(value) ? value : 0)));
+  const axis = (value: number) => Math.max(-127, Math.min(127, Math.round(Number.isFinite(value) ? value : 0)));
   const held = (slot: number, shortcut: string, sourceDefault: string) => {
     if (!flightKeys) return keys.has(shortcut);
     const code = flightKeys[slot];

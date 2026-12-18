@@ -143,6 +143,23 @@ try {
     assert.equal(await games[0].locator('body').getAttribute('data-presentation'), 'tribute');
     assert.equal((await health()).mc2_pool.active, 1);
   }
+  // Drive the guest through the real room transport. A full-range pull must
+  // survive both validation and a Ctrl turn, without steering the host.
+  await players[1].bringToFront();
+  await guestFrame.locator('#original').click();
+  await guestFrame.waitForFunction(() => !!document.pointerLockElement);
+  const pitch = () => ((originalState.player_pose.display_pitch + 1024) & 2047) - 1024;
+  await guestFrame.evaluate(() => window.dispatchEvent(new MouseEvent('mousemove', {movementY: 200})));
+  await guestFrame.waitForFunction(() => originalState.player_pose.display_pitch > 1024 &&
+    originalState.player_pose.display_pitch < 1900);
+  await players[1].keyboard.down('ControlLeft');
+  await guestFrame.waitForFunction(() => originalState.source_menu_admission?.spells_open);
+  await players[1].keyboard.up('ControlLeft');
+  await guestFrame.waitForFunction(() => !originalState.source_menu_admission?.spells_open);
+  assert.ok(await guestFrame.evaluate(pitch) < -148);
+  assert.ok(Math.abs(await games[0].evaluate(pitch)) <= 3);
+  await players[1].keyboard.press('Backspace');
+  await guestFrame.waitForFunction(() => Math.abs(((originalState.player_pose.display_pitch + 1024) & 2047) - 1024) <= 3);
   console.log(`${playerCount} browser contexts advanced a shared ${mode} session in Living World and ${guestLook}.`);
 } finally {
   await browser.close();

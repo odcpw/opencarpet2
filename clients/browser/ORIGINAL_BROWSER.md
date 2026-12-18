@@ -276,6 +276,11 @@ experiment's original Night HUD artwork.
 Original uses the four movement keys saved in the native profile. By default
 Up/Down controls speed, Left/Right strafes and the mouse steers. W/S and A/D
 also work for their default actions when those letters have no other binding.
+The mouse and trackpad move a persistent steering position, as in the native
+desktop player. Pull back to climb, push forward to dive, and move back to
+center to level out. Backspace brakes and centers. In solo play, F2 toggles
+automatic centering after idle input and on opening the spell grid. With
+assistance off, selecting a spell preserves your aim.
 The touch pad controls speed and turns independently of keyboard preferences. The
 mouse buttons cast from their assigned hands, and the touch Cast button casts the
 selected spell. In Original, Space requests recovery after defeat. Hold the

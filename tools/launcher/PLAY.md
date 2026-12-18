@@ -88,6 +88,18 @@ Invited browsers receive game resources for rendering. Anyone with the invitatio
 can use the hub and see its feedback. Hosted profiles and reports live under
 `private/friends`, separate from solo play.
 
+## Flying and aiming
+
+Press **W** or **Up** to accelerate. Pull the mouse toward you to raise the
+nose and push it away to dive. With the default controls, one movement sets
+your aim. Leave the mouse still to keep aiming at a dragon or an archer.
+To level out, move back toward center. **Backspace** brakes and centers.
+
+Hold **Ctrl** to pick a spell. While the grid is open, the pointer controls
+the spell cursor. In solo play, **F2** toggles flight assistance. When enabled,
+it centers the pointer on opening the grid and after a short idle period.
+Leave it off to hold your aim through a spell change.
+
 ## Flight menu
 
 In the browser player, press **F10** for **Controls**. Choose your graphics,

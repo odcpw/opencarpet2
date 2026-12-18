@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decodeOriginalFrame, ORIGINAL_PACKET_BYTES, OriginalSceneHistory, originalInput, markedSpellCycle, markedSpellHand, preferenceKeyCode, domCodeToPreferenceKey, mouseAxisDelta, FlightMouseAccumulator, PREFERENCE_KEY_SLOTS, DEFAULT_PREFERENCE_KEYS, sourceMenuKeys, sourceMapKey, sourceKeyChoices, sourceAudioShortcut, sourceDisplayShortcut, sourceViewportShortcut, mapGestureAdmitted, MapMouseChord } from '../src/original-adapter.ts';
+import { decodeOriginalFrame, ORIGINAL_PACKET_BYTES, OriginalSceneHistory, originalInput, markedSpellCycle, markedSpellHand, preferenceKeyCode, domCodeToPreferenceKey, FlightMouse, PREFERENCE_KEY_SLOTS, DEFAULT_PREFERENCE_KEYS, sourceMenuKeys, sourceMapKey, sourceKeyChoices, sourceAudioShortcut, sourceDisplayShortcut, sourceViewportShortcut, mapGestureAdmitted, MapMouseChord } from '../src/original-adapter.ts';
 
 test('source F5/F6 audio shortcuts consume only unmodified press edges', () => {
   for (const [code, expected] of [['F5', 'toggle_sound'], ['F6', 'toggle_music']] as const) {
@@ -72,74 +72,44 @@ test('map binding translates every native preference key to a physical browser c
   for (const key of DEFAULT_PREFERENCE_KEYS) assert.equal(domCodeToPreferenceKey(preferenceKeyCode(key)!), key);
 });
 
-test('mouseAxisDelta scales by sensitivity (clamped 10..=400) and optionally inverts', () => {
-  assert.ok(Math.abs(mouseAxisDelta(10, 100, false, 0.42) - 4.2) < 1e-9);
-  assert.ok(Math.abs(mouseAxisDelta(10, 100, false, 0.34) - 3.4) < 1e-9);
-  assert.ok(Math.abs(mouseAxisDelta(10, 100, true, 0.34) - -3.4) < 1e-9);
-  assert.ok(Math.abs(mouseAxisDelta(10, 200, false, 0.42) - 8.4) < 1e-9);
-  assert.ok(Math.abs(mouseAxisDelta(10, 50, true, 0.34) - -1.7) < 1e-9);
-  assert.ok(Math.abs(mouseAxisDelta(10, 1, false, 0.42) - 0.42) < 1e-9, 'clamps sensitivity below 10');
-  assert.ok(Math.abs(mouseAxisDelta(10, 999, false, 0.42) - 16.8) < 1e-9, 'clamps sensitivity above 400');
-  assert.ok(Math.abs(mouseAxisDelta(10, Number.NaN, false, 0.42) - 4.2) < 1e-9, 'defaults non-finite sensitivity to 100');
-  assert.equal(mouseAxisDelta(0, 100, true, 0.34), 0);
-  assert.equal(mouseAxisDelta(Number.POSITIVE_INFINITY, 100, false, 0.42), 0);
+test('one physical movement holds the desktop steering position across flight and catch-up turns', () => {
+  const mouse = new FlightMouse();
+  const keys = new Set(['KeyW']);
+  const axes = (low: boolean, invert = false) => {
+    const { roll, pitch } = mouse.sample(invert, low);
+    const command = originalInput(keys, roll, pitch);
+    return [command.roll_axis, command.pitch_axis];
+  };
+  assert.equal(mouse.motion(80, 50, 100, false), true);
+  for (let tick = 0; tick < 90; tick++) assert.deepEqual(axes(false), [32, -26]);
+  assert.deepEqual(axes(true), [32, -32]);
+  assert.deepEqual(axes(true, true), [32, 32]);
+  mouse.motion(-80, -50, 100, false);
+  assert.deepEqual(axes(false), [0, 0]);
+  mouse.motion(500, -500, 400, false);
+  assert.deepEqual(axes(false), [127, 127]);
+  mouse.motion(-1000, 1000, 400, false);
+  assert.deepEqual(axes(false), [-127, -126]); // final two source pixels are reserved
+  mouse.clear();
+  assert.deepEqual(mouse.sample(false, false), {roll: 0, pitch: 0, observation: [0, 0]});
 });
 
-test('FlightMouseAccumulator delivers immediate motion, preserves pending deltas, and decays cleanly on tick advance', () => {
-  const acc = new FlightMouseAccumulator(0.2, 0.75, 64);
-  assert.equal(acc.hasActiveOrPending(), false);
-  assert.equal(acc.add(0, 0), false);
-  assert.equal(acc.add(Number.NaN, 1), false);
-
-  // Flick right: immediately visible via peek and clamped to [-64, 64]
-  assert.equal(acc.add(15, -6), true);
-  assert.deepEqual(acc.peek(), { x: 15, y: -6 });
-  assert.equal(acc.hasActiveOrPending(), true);
-
-  // Send starts at tick 100; new delta arriving while POST is in-flight stays pending
-  assert.deepEqual(acc.beginSend(), { x: 15, y: -6 });
-  assert.equal(acc.add(5, 0), true);
-  assert.deepEqual(acc.peek(), { x: 20, y: -6 });
-
-  // Stale tick while POST is in-flight must not consume active steering
-  assert.equal(acc.onTickAdvanced(101n), false);
-  acc.finishSend(101n, 1000);
-
-  // Equal or older tick must not consume active steering
-  assert.equal(acc.onTickAdvanced(101n), false);
-
-  // Strictly newer tick decays ONLY the sent active portion (15 -> 3, -6 -> -1.2), preserving pending +5
-  assert.equal(acc.onTickAdvanced(102n), true);
-  const afterConsume = acc.peek();
-  assert.ok(Math.abs(afterConsume.x - 8) < 1e-9, `expected 3 + 5 = 8, got ${afterConsume.x}`);
-  assert.ok(Math.abs(afterConsume.y - -1.2) < 1e-9, `expected -1.2, got ${afterConsume.y}`);
-
-  // Send again and stop moving: decays to exact 0 cleanly in 2 ticks instead of drifting
-  acc.beginSend();
-  acc.finishSend(102n, 1033);
-  assert.equal(acc.onTickAdvanced(103n), true);
-  assert.ok(Math.abs(acc.peek().x - 1.6) < 1e-9);
-  assert.equal(acc.peek().y, 0, 'sub-threshold residual snaps directly to 0');
-
-  acc.beginSend();
-  acc.finishSend(103n, 1066);
-  assert.equal(acc.onTickAdvanced(104n), true);
-  assert.deepEqual(acc.peek(), { x: 0, y: 0 });
-
-  // Fallback timer prevents stuck steering if frames pause
-  acc.add(10, 0);
-  acc.beginSend();
-  acc.finishSend(104n, 2000);
-  assert.equal(acc.onFallbackTimer(2030, 42), false);
-  assert.equal(acc.onFallbackTimer(2042, 42), true);
-  assert.ok(Math.abs(acc.peek().x - 2) < 1e-9);
-
-  // Clamp and clear
-  acc.add(500, -500);
-  assert.deepEqual(acc.peek(), { x: 64, y: -64 });
-  acc.clear();
-  assert.deepEqual(acc.peek(), { x: 0, y: 0 });
-  assert.equal(acc.hasActiveOrPending(), false);
+test('sub-pixel samples move the assistance pointer even before a command changes', () => {
+  const mouse = new FlightMouse();
+  assert.equal(mouse.motion(NaN, 1, 100, true), false);
+  mouse.motion(1, 1, 50, true);
+  const first = mouse.sample(false, true);
+  assert.deepEqual([first.roll, first.pitch], [0, 0]);
+  mouse.motion(1, 1, 50, true);
+  const second = mouse.sample(false, true);
+  assert.deepEqual([second.roll, second.pitch], [0, 0]);
+  assert.notDeepEqual(first.observation, second.observation);
+  const bits = new Uint32Array(new Float32Array([Math.fround(128 / 32000) * 100,
+    -Math.fround(128 / 20000) * 100]).buffer);
+  assert.deepEqual(second.observation, Array.from(bits));
+  mouse.motion(1, 1, 200, true);
+  const third = mouse.sample(false, true);
+  assert.deepEqual([third.roll, third.pitch], [1, -1]);
 });
 
 test('source menu bindings and hardcoded left modifiers follow held and released keys', () => {
@@ -249,7 +219,7 @@ test('history blends current-high/prior-low once per revision and clears across 
 test('browser input is bounded native intent and clearing keys releases movement/fire', () => {
   const held = originalInput(new Set(['KeyW', 'KeyA', 'ArrowDown']), Infinity, 999, { selected: true });
   assert.equal(held.longitudinal, 'accelerate'); assert.equal(held.lateral, 'negative');
-  assert.equal(held.roll_axis, 0); assert.equal(held.pitch_axis, 64); assert.equal(held.cast_selected, true);
+  assert.equal(held.roll_axis, 0); assert.equal(held.pitch_axis, 127); assert.equal(held.cast_selected, true);
   const clear = originalInput(new Set()); assert.equal(clear.longitudinal, 'coast');
   assert.equal(clear.lateral, 'neutral'); assert.equal(clear.cast_selected, false);
 });

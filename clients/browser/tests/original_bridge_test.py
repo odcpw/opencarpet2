@@ -30,6 +30,26 @@ spec.loader.exec_module(bridge_module)
 
 
 class OriginalBridgeTest(unittest.TestCase):
+    def test_full_range_steering_and_assistance_samples(self):
+        m = bridge_module
+        bits = list(struct.unpack("<II", struct.pack("<ff", -127.0, 126.9)))
+        command = m.validate_command(dict(m.NEUTRAL, pitch_axis=126, roll_axis=-127,
+                                           steering_observation=bits, cast_left=True))
+        menu = m.menu_turn(command, {"abandon_action": "open_spell_menu"}, 3)
+        self.assertEqual((menu["pitch_axis"], menu["roll_axis"]), (126, -127))
+        self.assertEqual(menu["steering_observation"], bits)
+        self.assertFalse(menu["cast_left"])
+        m.recenter(command)
+        self.assertNotIn("steering_observation", command)
+        self.assertTrue(command["cast_left"])
+        self.assertEqual((command["roll_axis"], command["pitch_axis"]), (0, 0))
+        for axis in (-128, 128, True, 1.5):
+            with self.assertRaises(ValueError):
+                m.validate_command(dict(command, pitch_axis=axis))
+        for sample in (None, [1], [1, -1], [True, 2], [0, 2**32], [0, 0x7fc00000], [0, 0x43000000]):
+            with self.assertRaises(ValueError):
+                m.validate_command(dict(command, steering_observation=sample))
+
     def test_original_world_save_and_legacy_replay_reopen(self):
         m = bridge_module
         packages = installed_game()[0]

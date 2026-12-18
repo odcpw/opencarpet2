@@ -8,7 +8,7 @@ import { FlightMix, installFlightRecorder } from './flight-recorder';
 import { MouseCastInput, OriginalStream } from './original-stream';
 import * as THREE from 'three';
 import { decodeOriginalFrame, ORIGINAL_HEIGHT, ORIGINAL_WIDTH, OriginalSceneHistory, originalInput, markedSpellCycle, markedSpellHand,
-  preferenceKeyCode, domCodeToPreferenceKey, mouseAxisDelta, FlightMouseAccumulator, PREFERENCE_KEY_SLOTS, DEFAULT_PREFERENCE_KEYS,
+  preferenceKeyCode, domCodeToPreferenceKey, FlightMouse, PREFERENCE_KEY_SLOTS, DEFAULT_PREFERENCE_KEYS,
   sourceMenuKeys, sourceMapKey, sourceKeyChoices, sourceAudioShortcut, sourceDisplayShortcut, sourceViewportShortcut, mapGestureAdmitted, MapMouseChord,
   type OriginalFrame, type IndexedBlendTables } from './original-adapter';
 import { OriginalHud, type OriginalHudState, type SorcererWorldLabel, type SpellMenu } from './original-hud';
@@ -228,7 +228,12 @@ let mouseSensitivity = 100;
 let draftKeys: string[] = [...DEFAULT_PREFERENCE_KEYS];
 let capturingKeySlot: number | null = null;
 let spellCloseOnRelease = false;
-const flightMouse = new FlightMouseAccumulator();
+const flightMouse = new FlightMouse();
+let lowFlightResolution = false;
+let assistanceSequence: number | undefined;
+function steer(dx: number, dy: number): void {
+  if (flightMouse.motion(dx, dy, mouseSensitivity, lowFlightResolution)) requestInputFlush();
+}
 let queuedCasts = 0, queuedRecovery = false, queuedFullStops = 0;
 let removeCastleStage = false;
 let surrenderPlayer = false;
@@ -1031,7 +1036,8 @@ interface BridgeState extends OriginalHudState {
   session_generation: number | string;
   tick: number | string;
   paused: boolean;
-  input_ack?: [string, number] | null;
+  flight_assistance_sequence?: number;
+  resolution_mode?: number;
   show_help?: boolean;
   reflections?: boolean;
   flat_shading?: boolean;
@@ -1290,7 +1296,6 @@ async function openFlightStream(): Promise<void> {
     if (!opened) return;
     if (leavingPage || !connected) { opened.close(); return; }
     stream = opened;
-    lastStreamTurn = 0;
     lastSentInput = '';
     opened.ondisconnect = () => {
       if (stream !== opened) return;
@@ -1304,8 +1309,6 @@ async function openFlightStream(): Promise<void> {
   }
 }
 
-let lastStreamTurn = 0;
-let sentMouseX = 0, sentMouseY = 0;
 let requestTail: Promise<unknown> = Promise.resolve();
 function post(path: string, fields: Record<string, unknown>): Promise<Record<string, unknown>> {
   const request = async (): Promise<Record<string, unknown>> => {
@@ -1466,13 +1469,12 @@ function clearInput(preserveFullStop = false): void {
   smartPing.cancel();
   keys.clear(); mouseButtons.clear(); pendingMouseCasts.clear(); consumedCycleButtons.clear();
   landscapeCasts.clear();
-  if (landscapeInput() && connected && playing) {
+  if (connected && playing) {
     if (localGame) localGame.sendControl({action: 'reset_input'});
     else if (stream?.active) stream.resetInput();
     else if (!leavingPage) void post('/control', { action: 'reset_input' }).catch(fail);
   }
   flightMouse.clear(); queuedCasts = 0; queuedRecovery = false;
-  sentMouseX = sentMouseY = lastStreamTurn = 0;
   removeCastleStage = false; surrenderPlayer = false;
   inputFlushQueued = false;
   if (inputFlushTimer !== null) { window.clearTimeout(inputFlushTimer); inputFlushTimer = null; }
@@ -1584,12 +1586,17 @@ async function control(action: string, fields: Record<string, unknown> = {}): Pr
     (fields.menu_action === 'open_spell_menu' || fields.menu_action === 'close_spell_menu'));
   // The menu appearance is authoritative on the next Rust frame. Do not
   // invalidate that frame while waiting for a separate transport response.
+  if (playing && spellMenuAction) {
+    // The grid takes over the buttons and pointer deltas, while the carpet
+    // continues to use the last steering position.
+    mouseButtons.clear(); pendingMouseCasts.clear(); landscapeCasts.clear(); queuedCasts = 0;
+    requestInputFlush(true);
+  }
   if (localGame && playing && action === 'menu' && spellMenuAction) {
-    clearInput(true);
     localGame.sendControl({action, ...fields});
     return;
   }
-  const keepFlightInput = spellMutation || informationMutation || action === 'toggle_help' || action === 'toggle_flight_assistance' ||
+  const keepFlightInput = spellMenuAction || spellMutation || action === 'select_spell' || action === 'map' || informationMutation || action === 'toggle_help' || action === 'toggle_flight_assistance' ||
     action === 'toggle_sound' || action === 'toggle_music' || action === 'toggle_speech' || action === 'source_speed' || action === 'source_viewport' || action === 'source_brightness' ||
     action === 'toggle_player_names' || action === 'toggle_icons_map' || action === 'toggle_panel_transparency' || action === 'toggle_flat_shading' ||
     action === 'toggle_reflections' || action === 'toggle_sky' || action === 'toggle_shadows' || action === 'toggle_dynamic_lighting';
@@ -1758,6 +1765,15 @@ async function pollFrame(forceNative = false): Promise<void> {
     if (life !== undefined) previousLife = life;
     if (lastFrame && frame.sessionGeneration !== lastFrame.sessionGeneration) gamepad.rumble(.18, .08, 200);
     showSpeechPreference(state.speech_enabled, state.speech_available);
+    const low = state.resolution_mode === 1;
+    const recentered = assistanceSequence !== undefined && state.flight_assistance_sequence !== assistanceSequence;
+    assistanceSequence = state.flight_assistance_sequence;
+    if (recentered || low !== lowFlightResolution ||
+        (lastFrame && frame.sessionGeneration !== lastFrame.sessionGeneration)) {
+      flightMouse.clear();
+      lowFlightResolution = low;
+      requestInputFlush(true);
+    }
     applyPreferences(state.preference_keys ?? [], state.map_key, state.invert_mouse, state.mouse_sensitivity);
     if (state.asset_revision !== undefined && loadedAssetRevision !== undefined && state.asset_revision !== loadedAssetRevision) {
       // A native secret entry or a loaded slot can change the mission without a menu.
@@ -2017,9 +2033,6 @@ async function pollFrame(forceNative = false): Promise<void> {
     }
     lastFrame = frame;
     gotNewFrame = true;
-    const inputSource = stream?.active ? stream.id : localRuntime ? 'wasm' : undefined;
-    const consumed = !inputSource || (state.input_ack?.[0] === inputSource && state.input_ack[1] >= lastStreamTurn);
-    if (playing && !state.paused && consumed && flightMouse.onTickAdvanced(frame.tick)) requestInputFlush(true);
     Object.assign(window, { originalState: state, originalObservation: observation });
     syncPlayerInformation();
     if (!state.paused) syncSpellMenu();
@@ -2084,30 +2097,36 @@ async function sendInput(): Promise<void> {
   const wheel = smartPing.wheelOpen;
   const abandonShown = isAbandonVisible();
   const spells = spellPointerActive();
-  const mouse = abandonShown || spells ? { x: 0, y: 0 } : flightMouse.peek();
+  const fullStop = queuedFullStops > 0 && !abandonShown && !nativeMenus.spells_open;
+  if (fullStop) flightMouse.clear();
+  const mouse = flightMouse.sample(invertMouse, lowFlightResolution);
   const command = originalInput(abandonShown || wheel || spells || nativeMenus.map_open ? new Set<string>() : keys,
-    mouse.x, mouse.y,
+    mouse.roll, mouse.pitch,
     { selected: !wheel && !abandonShown && !cycleModifier && cast, left: !wheel && !abandonShown && !cycleModifier && !mapMouseChord.isConsumed(0) && castingButton(0), right: !wheel && !abandonShown && !cycleModifier && !mapMouseChord.isConsumed(2) && castingButton(2) },
     modernRequested ? undefined : configuredKeys);
   const steering = !wheel && !quakeConsole.isOpen() && !abandonShown && !nativeMenus.map_open && !spells && !gamepad.held('x');
+  let stickActive = false;
   if (steering) {
     const [strafe, throttle] = gamepad.left;
     const [roll, pitch] = gamepad.right;
     if (throttle !== 0) command.longitudinal = throttle < 0 ? 'accelerate' : 'decelerate';
     if (strafe !== 0) command.lateral = strafe < 0 ? 'negative' : 'positive';
-    if (roll !== 0 || pitch !== 0) {
-      command.roll_axis = Math.round(roll * 64);
-      command.pitch_axis = Math.round(pitch * (invertMouse ? 64 : -64));
+    stickActive = strafe !== 0 || throttle !== 0 || roll !== 0 || pitch !== 0;
+    if (stickActive) {
+      command.roll_axis = Math.round(roll * 127);
+      command.pitch_axis = Math.round(pitch * (invertMouse ? 127 : -127));
     }
     command.cast_left ||= gamepad.held('lt');
     command.cast_right ||= gamepad.held('rt');
   }
   const recovery = queuedRecovery && !abandonShown && !nativeMenus.spells_open && !nativeMenus.map_open;
-  const fullStop = queuedFullStops > 0 && !abandonShown && !nativeMenus.spells_open;
   const allowCast = steering && !cycleModifier;
   if (spells || (landscape && !allowCast)) command.cast_left = command.cast_right = command.cast_selected = false;
-  if (landscape && !steering) command.roll_axis = command.pitch_axis = 0;
-  const input = { ...command, ...(landscape && allowCast && click.leftHeld && !mapMouseChord.isConsumed(0) ? { cast_left_held: true } : {}),
+  if (abandonShown || wheel || quakeConsole.isOpen() || fullStop) command.roll_axis = command.pitch_axis = 0;
+  const useMouse = !stickActive && command.roll_axis === mouse.roll && command.pitch_axis === mouse.pitch;
+  const input = { ...command,
+    ...(useMouse ? { steering_observation: mouse.observation } : {}),
+    ...(landscape && allowCast && click.leftHeld && !mapMouseChord.isConsumed(0) ? { cast_left_held: true } : {}),
     ...(landscape && allowCast && click.rightHeld && !mapMouseChord.isConsumed(2) ? { cast_right_held: true } : {}),
     ...(removeCastleStage ? { remove_castle_stage: true } : {}),
     ...(surrenderPlayer ? { surrender_player: true } : {}),
@@ -2123,8 +2142,6 @@ async function sendInput(): Promise<void> {
   surrenderPlayer = false;
   pendingMouseCasts.clear();
   landscapeCasts.consumePresses();
-  const mouseChanged = !abandonShown && ((!stream?.active && !localRuntime) || mouse.x !== sentMouseX || mouse.y !== sentMouseY);
-  if (mouseChanged) flightMouse.beginSend();
   inputBusy = true;
   try {
     if (stream?.active) {
@@ -2132,25 +2149,18 @@ async function sendInput(): Promise<void> {
       // or wheel release is independent of any earlier compact command.
       const active = Object.fromEntries(Object.entries(input).filter(([, value]) =>
         value !== false && value !== 0 && value !== 'coast' && value !== 'neutral'));
-      const serial = stream.send('input', { command: active });
-      if (mouseChanged) lastStreamTurn = serial;
+      stream.send('input', { command: active });
     } else if (localGame) {
-      const serial = localGame.sendInput(input);
-      if (mouseChanged) lastStreamTurn = serial;
+      localGame.sendInput(input);
     } else await post('/input', { command: input });
     lastSentInput = serialized;
     lastInputSentAt = performance.now();
-    if (mouseChanged) {
-      sentMouseX = mouse.x; sentMouseY = mouse.y;
-      flightMouse.finishSend(lastFrame?.tick ?? null, lastInputSentAt);
-    }
     if (cast) queuedCasts = Math.max(0, queuedCasts - 1);
     if (recovery) queuedRecovery = false;
     if (fullStop) queuedFullStops = Math.max(0, queuedFullStops - 1);
     if (input.show_objective) padObjective = false;
   }
   catch (error) {
-    if (mouseChanged) flightMouse.abortSend();
     fail(error);
   }
   finally {
@@ -2581,8 +2591,7 @@ canvas.addEventListener('pointermove', event => {
   const prior = touches.get(event.pointerId);
   if (!prior || !playing) return;
   if (spellPointerActive()) { touches.delete(event.pointerId); return; }
-  const wasIdle = !flightMouse.hasActiveOrPending();
-  if (flightMouse.add((event.clientX - prior.x) * 0.85, (event.clientY - prior.y) * 0.85)) requestInputFlush(wasIdle);
+  steer(event.clientX - prior.x, event.clientY - prior.y);
   prior.x = event.clientX; prior.y = event.clientY;
 });
 canvas.addEventListener('pointerup', event => touches.delete(event.pointerId));
@@ -2591,7 +2600,7 @@ let hadPointerLock = false;
 document.addEventListener('pointerlockchange', () => {
   const locked = document.pointerLockElement === canvas;
   canvas.dataset.pointerLocked = String(locked);
-  if (!locked && hadPointerLock && landscapeInput()) { mapMouseChord.clear(); clearInput(); }
+  if (!locked && hadPointerLock) { mapMouseChord.clear(); clearInput(); }
   if (!locked && hadPointerLock && playing && !intentionalUnlock) {
     if (nativeMenus.spells_open || spellControlHeld) {
       clearMenuKeys();
@@ -2646,10 +2655,7 @@ window.addEventListener('mousemove', event => {
   // loss handle release independently of the pointer's button state.
   if (spellPointerPress && (event.buttons & 3) === 0) cancelSpellDrag();
   if (playing && !spellPointerActive() && document.pointerLockElement === canvas) {
-    const wasIdle = !flightMouse.hasActiveOrPending();
-    const dx = mouseAxisDelta(event.movementX, mouseSensitivity, false, 0.9);
-    const dy = mouseAxisDelta(event.movementY, mouseSensitivity, invertMouse, 0.72);
-    if (flightMouse.add(dx, dy)) requestInputFlush(wasIdle);
+    steer(event.movementX, event.movementY);
   }
 });
 canvas.addEventListener('wheel', event => {
@@ -2659,8 +2665,7 @@ canvas.addEventListener('wheel', event => {
       smartPing.wheelOpen || quakeConsole.isOpen() || isAbandonVisible() || event.ctrlKey) return;
   event.preventDefault();
   const scale = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? canvas.clientHeight : 1;
-  if (flightMouse.add(mouseAxisDelta(event.deltaX * scale, mouseSensitivity, false, .9),
-      mouseAxisDelta(event.deltaY * scale, mouseSensitivity, invertMouse, .72))) requestInputFlush(!landscapeInput());
+  steer(event.deltaX * scale, event.deltaY * scale);
 }, { passive: false });
 function cancelSpellDrag(): void {
   spellPointerPress = null;
@@ -3003,7 +3008,6 @@ async function enterGameplay(status: BridgeStatus, resume = true): Promise<void>
   playButton.disabled = false; message.textContent = modernRequested ? 'The world is ready.' : 'The original world is ready.';
   window.clearInterval(inputTimer);
   inputTimer = window.setInterval(() => {
-    if (playing) flightMouse.onFallbackTimer(performance.now());
     void sendInput();
   }, 1000 / 30);
   if (isCoop) {

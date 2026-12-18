@@ -455,7 +455,13 @@ impl GameplayState {
                 return;
             }
         }
-        self.flight_mouse.motion(dx, dy, rt.preferences_ref().mouse_sensitivity, rt.source_display_state().resolution_mode == 1);
+        // Ctrl and the first cursor motion can arrive before the next turn
+        // publishes the grid. Keep the saved steering position throughout.
+        if !self.ctrl_spell_held && !self.spells_open()
+            && self.pending_menu_action.as_deref() != Some("open_spell_menu")
+        {
+            self.flight_mouse.motion(dx, dy, rt.preferences_ref().mouse_sensitivity, rt.source_display_state().resolution_mode == 1);
+        }
     }
 
     pub fn on_mouse_button(

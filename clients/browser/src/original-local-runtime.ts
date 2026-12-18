@@ -20,7 +20,7 @@ type Identity = {
     keys?: string[]; sound_volume?: number; music_volume?: number; sound_enabled?: boolean; music_enabled?: boolean; speech_enabled?: boolean } };
   frontend_media?: { campaign_return?: { phase: string; cutscene_id?: number } };
   campaign_menu?: { phase: string; selected_level_id?: string; briefing_speech?: SpeechSegment };
-  display_settings?: { reflections: boolean; top_bar?: boolean; minimap?: boolean; flat_shading?: boolean; sky?: boolean; shadows?: boolean; viewport_size?: number };
+  display_settings?: { reflections: boolean; top_bar?: boolean; minimap?: boolean; flat_shading?: boolean; sky?: boolean; shadows?: boolean; resolution_mode?: number; viewport_size?: number };
   source_player_names_visible?: boolean;
 };
 const encoder = new TextEncoder();
@@ -373,6 +373,7 @@ export class OriginalLocalRuntime {
       flat_shading: this.identity.display_settings?.flat_shading === true,
       sky: this.identity.display_settings?.sky !== false,
       shadows: this.identity.display_settings?.shadows !== false,
+      resolution_mode: this.identity.display_settings?.resolution_mode ?? 0,
       viewport_size: this.identity.display_settings?.viewport_size ?? 40,
       source_player_names_visible: this.identity.source_player_names_visible !== false,
       ...(this.identity.source_player_names_visible !== false ? { wizard_entities: this.wizardEntities() } : {}),
@@ -401,8 +402,11 @@ export class OriginalLocalRuntime {
       this.clockRemainder += 100;
       command.elapsed_centiseconds = Math.floor(this.clockRemainder / 30);
       this.clockRemainder %= 30;
+      const assistance = this.identity.player_preferences?.assistance_sequence;
       this.core.send('mc_game_session_step_json_v1', this.native, command);
       this.refreshIdentity();
+      // Recenter before another turn, even if rendering is several turns behind.
+      if (assistance !== this.identity.player_preferences?.assistance_sequence) this.input.recenter();
       this.audio.music(this.native, true);
 
       this.deadline = Math.max(this.deadline + 1000 / (30 * this.timescale), performance.now());

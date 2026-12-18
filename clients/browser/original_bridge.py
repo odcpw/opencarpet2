@@ -730,12 +730,18 @@ NEUTRAL = {"longitudinal": "coast", "lateral": "neutral", "roll_axis": 0,
 
 
 def validate_command(value):
-    if not isinstance(value, dict) or not set(NEUTRAL) <= set(value) or set(value) - set(NEUTRAL) - {"show_objective", "remove_castle_stage", "recover_player", "full_stop", "surrender_player", "cast_left_held", "cast_right_held"}:
+    if not isinstance(value, dict) or not set(NEUTRAL) <= set(value) or set(value) - set(NEUTRAL) - {"steering_observation", "show_objective", "remove_castle_stage", "recover_player", "full_stop", "surrender_player", "cast_left_held", "cast_right_held"}:
         raise ValueError("invalid command fields")
     if value["longitudinal"] not in ("coast", "accelerate", "decelerate") or value["lateral"] not in ("neutral", "negative", "positive"):
         raise ValueError("invalid flight control")
-    if any(type(value[k]) is not int or not -64 <= value[k] <= 64 for k in ("roll_axis", "pitch_axis")):
+    if any(type(value[k]) is not int or not -127 <= value[k] <= 127 for k in ("roll_axis", "pitch_axis")):
         raise ValueError("invalid flight axis")
+    if "steering_observation" in value:
+        axes = value["steering_observation"]
+        if (not isinstance(axes, list) or len(axes) != 2 or
+                any(type(bits) is not int or not 0 <= bits < 2**32 or
+                    not -128 <= struct.unpack("<f", struct.pack("<I", bits))[0] <= 127 for bits in axes)):
+            raise ValueError("invalid steering observation")
     if any(type(value.get(k, False)) is not bool for k in ("cast_selected", "cast_left", "cast_right", "cast_left_held", "cast_right_held")):
         raise ValueError("invalid casting control")
     if "show_objective" in value and type(value["show_objective"]) is not bool: raise ValueError("invalid objective control")
@@ -748,6 +754,17 @@ def validate_command(value):
     if "surrender_player" in value and type(value["surrender_player"]) is not bool:
         raise ValueError("invalid surrender control")
     return dict(value)
+
+
+def menu_turn(command, extra, elapsed):
+    """Hold steering through the menu without forwarding or consuming clicks."""
+    steering = {key: command[key] for key in ("roll_axis", "pitch_axis", "steering_observation") if key in command}
+    return {**NEUTRAL, **steering, **extra, "elapsed_centiseconds": elapsed}
+
+
+def recenter(command):
+    command.update(roll_axis=0, pitch_axis=0)
+    command.pop("steering_observation", None)
 
 
 def selected_cast_or_recovery(native, command):
@@ -1374,8 +1391,12 @@ class Bridge:
                 # exit cinematics whose gameplay tick deliberately freezes.
                 elapsed, frame_remainder = divmod(frame_remainder + 100, 30)
                 return elapsed
-            def step(command):
-                native.step(command)
+            def step(turn):
+                before = (native.identity_value.get('player_preferences') or {}).get('assistance_sequence')
+                native.step(turn)
+                after = (native.identity_value.get('player_preferences') or {}).get('assistance_sequence')
+                if turn.get("full_stop") or before != after:
+                    recenter(command)
                 if self.music_asset is not None and native.identity_value.get('session') is not None:
                     music_clock.after_step()
             def use_runtime(selected, resources):
@@ -1654,6 +1675,7 @@ class Bridge:
                             "top_bar_visible": display_settings.get('top_bar', True) is True,
                             "minimap_visible": display_settings.get('minimap', True) is True,
                             "flat_shading": display_settings.get('flat_shading', False) is True,
+                            "resolution_mode": display_settings.get("resolution_mode", 0),
                             "viewport_size": int(display_settings.get('viewport_size', 40)),
                             "sky": display_settings.get('sky', True) is True,
                             "shadows": display_settings.get('shadows', True) is True,
@@ -1768,6 +1790,7 @@ class Bridge:
                 state['top_bar_visible'] = display_settings.get('top_bar', True) is True
                 state['minimap_visible'] = display_settings.get('minimap', True) is True
                 state['flat_shading'] = display_settings.get('flat_shading', False) is True
+                state['resolution_mode'] = display_settings.get('resolution_mode', 0)
                 state['viewport_size'] = int(display_settings.get('viewport_size', 40))
                 solo_wizards = None
                 if not (menu_state and (menu_state["map_open"] or menu_state["spells_open"])):
@@ -2436,7 +2459,7 @@ class Bridge:
                                 else:
                                     map_states = (6, 7, 8, 11, 12, 14)
                                     map_before = native.player_menu_state() in map_states if action == "map" else None
-                                    step({**NEUTRAL, **extra, "elapsed_centiseconds": elapsed_centiseconds()})
+                                    step(menu_turn(command, extra, elapsed_centiseconds()))
                                     if action == "map" and (native.player_menu_state() in map_states) != map_before:
                                         command.update(cast_selected=False, cast_left=False, cast_right=False)
                                     if not finish_if_ready(): publish()
@@ -2624,7 +2647,7 @@ class Bridge:
                                     if q:
                                         slot_action, extra = q.popleft()
                                         action = slot_action
-                                        batch_cmds[sim_slot] = {**NEUTRAL, **extra, "elapsed_centiseconds": cs}
+                                        batch_cmds[sim_slot] = menu_turn(coop_commands[bslot], extra, cs)
                                         if slot_action == 'map':
                                             coop_commands[bslot].update(cast_selected=False, cast_left=False, cast_right=False,
                                                                         cast_left_held=False, cast_right_held=False)
@@ -2635,6 +2658,7 @@ class Bridge:
                                         next_c = {**cur, "cast_selected": False, "cast_left": False, "cast_right": False}
                                         for k in ("remove_castle_stage", "recover_player", "full_stop", "surrender_player"):
                                             next_c.pop(k, None)
+                                        if cur.get("full_stop"): recenter(next_c)
                                         coop_commands[bslot] = next_c
                                 else:
                                     w_cmd = wingman_cmds.get(bslot, NEUTRAL)
@@ -2647,7 +2671,7 @@ class Bridge:
                             action, extra = pending_steps.popleft()
                             map_states = (6, 7, 8, 11, 12, 14)
                             map_before = native.player_menu_state() in map_states if action == 'map' else None
-                            step({**NEUTRAL, **extra, "elapsed_centiseconds": elapsed_centiseconds()})
+                            step(menu_turn(command, extra, elapsed_centiseconds()))
                             if action == 'map' and (native.player_menu_state() in map_states) != map_before:
                                 command.update(cast_selected=False, cast_left=False, cast_right=False,
                                                cast_left_held=False, cast_right_held=False)

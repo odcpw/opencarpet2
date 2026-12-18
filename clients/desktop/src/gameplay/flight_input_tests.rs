@@ -148,6 +148,30 @@ fn dragon_mission_mouse_position_drives_persistent_climb_and_recenter() {
     }
     assert!(rt.flight_assistance_sequence() > sequence);
     assert_eq!(game.flight_mouse.axes(false, low), (0, 0), "source assistance recenters the actual carrier");
+
+    // Exercise both the opening event gap and a visible grid. Only assisted
+    // entry should replace the position that is restored on release.
+    for assist in [false, true] {
+        if rt.preferences_ref().flight_assistance != assist {
+            rt.source_flight_assistance_toggle().unwrap();
+        }
+        game.flight_mouse.reset();
+        game.on_mouse_motion(320, 290, 0, 50, &mut rt, &mixer);
+        let aim = game.flight_mouse.axes(false, low);
+        let sequence = rt.flight_assistance_sequence();
+        let ctrl = crate::sdl::SC_LCTRL;
+        game.on_key_down(ctrl, &no_keys, &mut rt, speech.is_available());
+        game.on_mouse_motion(350, 240, 30, -50, &mut rt, &mixer);
+        assert_eq!(game.flight_mouse.axes(false, low), aim);
+        game.tick(33_333, &HashSet::from([ctrl]), &mut rt, &assets, &mixer, &mut speech);
+        assert!(game.spells_open());
+        game.on_mouse_motion(280, 320, -70, 80, &mut rt, &mixer);
+        game.on_key_up(ctrl, &no_keys, rt.preferences_ref());
+        game.tick(33_333, &no_keys, &mut rt, &assets, &mixer, &mut speech);
+        assert!(!game.spells_open());
+        assert_eq!(game.flight_mouse.axes(false, low), if assist { (0, 0) } else { aim });
+        assert_eq!(rt.flight_assistance_sequence(), sequence + u64::from(assist));
+    }
 }
 
 #[test]
