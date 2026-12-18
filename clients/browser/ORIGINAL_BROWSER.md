@@ -85,8 +85,20 @@ Broadleaf canopies appear only for visible live tree sprites. A burned tree
 returns to its native sprite, and a removed tree leaves no canopy or leaf
 shadow. The near branches carry cutout leaf sprays. Wind moves the short grass
 and seed heads on the terrain triangles. They fade out by 49 world units.
-Creature lighting follows the selected animation frame, nearby spells and
-the biome.
+The browser and desktop launcher share the Living World sprite renderer.
+Rust supplies the facing, mirror, dimensions, animation frame and palette.
+Each Day, Night and Cave image has a material in `living-finishes.ts`.
+Opaque sprites pick up texture, nearby spells and biome light. Translucent
+effects keep their palette blend. Fine detail fades as the sprite shrinks.
+
+`living-craft.ts` draws balloon rigging and both arrow families.
+`living-figures.ts` adds details to costumes, carpets and small objects
+inside their original silhouettes. Each illustration is built once on
+first use and released with the world. Moving frames update the mask and
+vertical alignment. These illustrations take precedence over the optional
+static paint atlas. Classic, Repainted and the native SDL view keep their
+own presentation.
+
 Nearby bees use instanced bodies and beating wings. The four cave mushroom
 sizes use the published height and frame aspect, with the cap, stem and
 gills rendered together. The nearest three visible mushrooms within 24

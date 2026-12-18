@@ -1,3 +1,6 @@
+import { finish, finishGlsl, surfaceFor } from './living-finishes';
+import { figureSurface, ornamentSurface, stepOffset } from './living-figures';
+import { craftSurface } from './living-craft';
 import type { LivingWorms } from './living-worms';
 import { type BreakerFoam, breakerGlsl, isBreaker } from './living-breaker';
 import { SilhouetteField, SilhouetteFrames } from './living-silhouette';
@@ -179,6 +182,7 @@ export class VoxelSprites {
   private readonly relief: boolean;
   private readonly impacts=new Map<number,{source:number,start:bigint}>();
   private readonly caveBillboards: boolean;
+  private readonly bank: number;
   private spriteAlbedo?: SpriteAlbedoAtlas;
   private albedoTexture?: THREE.CanvasTexture;
   private readonly shadeBytes: Uint8Array;
@@ -217,6 +221,7 @@ export class VoxelSprites {
     this.breakers = breakers;
     this.scene = scene;
     this.relief = relief;
+    this.bank = manifest.map_type;
     this.caveBillboards = manifest.map_type === 2 && !relief;
     // Keep the live MC2 silhouettes and pixels for flat cave sprites.
     if (spriteAlbedo) this.setPaint(spriteAlbedo);
@@ -290,7 +295,8 @@ export class VoxelSprites {
         }
       #endif
       #ifdef SILHOUETTE
-        uniform sampler2D shapeTexture;
+        uniform sampler2D shapeTexture, craftMap;
+        uniform float craft, footfall;
       #endif
       uniform sampler2D palette, shadeLut, blendLut, ground, water;
       #ifdef SPELL_LIGHTS
@@ -320,6 +326,9 @@ export class VoxelSprites {
       uniform vec2 blendAnchors;
       uniform vec3 eye, fogColor, sunDir, sunColor;
       uniform float mistStrength, shaftStrength, contactStrength, fogDensity;
+      #ifdef SILHOUETTE
+        ${finishGlsl}
+      #endif
       varying float vIndex; flat varying vec3 vParams; varying vec3 vNormal; varying vec3 vWorld; varying vec3 vBase; varying float vHeight;
       float lookup(sampler2D tex, float x, float y){return floor(texture2D(tex,(vec2(x,y)+0.5)/256.0).r*255.0+0.5);}
       vec3 rgb(float index){return texture2D(palette, vec2((index+.5)/256.,.5)).rgb;}
@@ -327,7 +336,10 @@ export class VoxelSprites {
         // Reconstruct only magnified, opaque source frames. Filter palette
         // colours and coverage separately to avoid fringes on moving limbs.
         vec4 ink(float index) { return vec4(rgb(index),1.) * step(.5,index); }
-        vec4 tap(vec2 uv) { return ink(floor(texture2D(spriteTex,uv).r*255.+.5)); }
+        vec4 tap(vec2 uv) {
+          if (any(lessThan(uv,vec2(0.))) || any(greaterThan(uv,vec2(1.)))) return vec4(0.);
+          return ink(floor(texture2D(spriteTex,uv).r*255.+.5));
+        }
         float relief(vec4 p) { return dot(p,vec4(.19,.43,.08,.54)); }
         vec4 magnified(float index, out vec2 slope) {
           vec2 sub = fract(atlasUv/spriteTexel) - .5;
@@ -339,8 +351,14 @@ export class VoxelSprites {
           // animation frame. Reuse the four taps, including at cutouts.
           vec4 dx = mix(b-a,d-c,w.y), dy = mix(c-a,d-b,w.x);
           slope = vec2(-relief(dx),relief(dy)) * sign(sub) * (4.*w*(1.-w));
-          vec4 sampleInk = mix(mix(a,b,w.x),mix(c,d,w.x),w.y);
-          return vec4(sampleInk.rgb/max(.001,sampleInk.a),sampleInk.a);
+          // Join like-colored diagonal runs first. This keeps the edge of
+          // a sash or a one-texel bow from dissolving into its background.
+          vec4 bc=b-c, ad=a-d;
+          float bias=clamp(dot(ad,ad)-dot(bc,bc),-.9,.9);
+          vec4 sampleInk=mix(mix(a,b,w.x),mix(c,d,w.x),w.y);
+          sampleInk+=bias*(b+c-a-d)*w.x*w.y;
+          vec3 paint=sampleInk.rgb/max(.001,sampleInk.a);
+          return vec4(max(vec3(0.),paint+.16*a.a*(a.rgb-paint)),sampleInk.a);
         }
       #endif
       vec3 composite(float mode, float src, float dst, float shade){
@@ -390,8 +408,29 @@ export class VoxelSprites {
         #ifdef DISTANT_SPRITE
           idx=floor(texture2D(spriteTex,atlasUv).r*255.+.5);
           #ifdef SILHOUETTE
-            vec4 form=texture2D(shapeTexture,atlasUv);
             vec2 pixel=fwidth(atlasUv);
+            vec4 form=texture2D(shapeTexture,atlasUv);
+            // These cards have sub-texel rigging or fletching. Sample their
+            // own coverage instead of cutting it out with the old pixel mask.
+            #ifdef REPAINTED_SPRITE
+              const bool illustrated = false;
+            #else
+              bool illustrated = craft > 0. && craft < 4. && mode <= 1.;
+            #endif
+            vec4 pigment = vec4(0.);
+            if (illustrated) {
+              vec2 propUV=atlasUv;
+              if (craft==3.) {
+                float heat=smoothstep(.25,.82,max(propUV.x,abs(propUV.y-.5)*1.8));
+                propUV.y+=.037*heat*sin(propUV.x*18.-smokeTime*29.);
+              }
+              pigment=texture2D(craftMap,propUV);
+              // Mip filtering spreads a subpixel shaft over neighbouring
+              // samples. Keep it readable when the arrow is just a few pixels.
+              float cutoff=craft==1. ? .35 : mix(.35,.13,smoothstep(.1,.47,max(pixel.x,pixel.y)));
+              if (pigment.a < cutoff) discard;
+              pigment.rgb /= pigment.a;
+            }
             float detail=1.-smoothstep(.036,.091,max(pixel.x,pixel.y));
             float closeUp=1.-smoothstep(.24,.84,max(pixel.x/spriteTexel.x,pixel.y/spriteTexel.y));
           #endif
@@ -423,12 +462,25 @@ export class VoxelSprites {
             float zoom = (mode <= 1. && floor(vParams.x) < 2.) ? 1.-smoothstep(.42,1.,footprint) : 0.;
             vec2 slope = vec2(0.);
             vec4 brush = vec4(0.);
+            #ifdef SILHOUETTE
+              if (illustrated) zoom=0.;
+            #endif
             if (zoom > 0.) brush = magnified(idx,slope);
             float mask=mix(step(.5,idx),brush.a,zoom);
             #ifdef BREAKER
               mask=waveCoverage(atlasUv,mask,zoom);
             #endif
-            if (mask < .48) discard;
+            #ifdef SILHOUETTE
+              // The nine mana images share an elliptical outline. Fit
+              // the rim inside their source coverage when magnified.
+              if (surface==${finish.pearl} && zoom>0.) {
+                float ellipse=1.-smoothstep(.969,.996,length((atlasUv-.5)*2.));
+                mask=mix(mask,ellipse*step(.001,brush.a),zoom);
+              }
+              if (!illustrated && mask < .48) discard;
+            #else
+              if (mask < .48) discard;
+            #endif
           #else
             if (idx == 0.) discard;
           #endif
@@ -454,6 +506,15 @@ export class VoxelSprites {
           float mist=mistStrength*(1.0-smoothstep(1.0,18.0,vWorld.y))*(1.0-exp(-dist*.018))*.20;
           float shaft=pow(max(dot(normalize(vWorld-eye),sunDir),0.0),32.0)*(1.0-exp(-dist*.01));
           vec3 premul=mix(max(low-dark*keep,0.),fogColor*alpha,mist)+sunColor*shaft*shaftStrength*.045*alpha;
+          #if defined(LIVING_CARDS) && defined(DISTANT_SPRITE)
+            // Preserve the palette transfer and premultiplied alpha for
+            // transparent particles. Only modulate the light they return.
+            float front=length(atlasUv-.5);
+            float shimmer=sin(25.*front-smokeTime*5.);
+            float veil=1.-smoothstep(.05,.17,max(fwidth(atlasUv.x),fwidth(atlasUv.y)));
+            premul*=1.+veil*(.12*shimmer+.17*(.5-front));
+            premul+=alpha*veil*vec3(.066,.094,.135)*smoothstep(.2,.54,front);
+          #endif
           gl_FragColor=vec4(premul,alpha)*(1.-fog);
           return;
         }
@@ -499,6 +560,29 @@ export class VoxelSprites {
           #ifndef REPAINTED_SPRITE
             cardN = normalize(cardN + (vRight*slope.x + up*slope.y)*zoom*.83);
             color = mix(color,brush.rgb*light,zoom);
+          #endif
+          #ifdef SILHOUETTE
+            if (craft==4. && mode <= 1.) {
+              // Only the visible surface receives the costume, never the
+              // transparent gaps between legs, bows, straps or sleeves.
+              vec2 clothUv = atlasUv-vec2(0.,footfall*spriteTexel.y);
+              vec4 trim = texture2D(craftMap,clothUv);
+              vec3 dusk=mix(vec3(1.),vec3(.42,.58,.82),moon+emberRim);
+              #ifdef CAVE_LIGHTING
+                dusk=vec3(.84,.78,.73);
+              #endif
+              #ifndef REPAINTED_SPRITE
+                color=mix(color,trim.rgb*dusk*light/max(.001,trim.a),trim.a*detail);
+              #endif
+            }
+            if (illustrated) {
+              vec3 nightDye=mix(vec3(.39,.54,.72),vec3(.84,.65,.57),atlasUv.y);
+              color = pigment.rgb * light * mix(vec3(1.),nightDye,moon+emberRim);
+              vec2 arc = vec2(face.x*1.98, (face.y-.085)*2.6);
+              float z = sqrt(max(.08,1.-dot(arc,arc)));
+              vec3 convex = normalize(n*z+vRight*arc.x+up*arc.y);
+              cardN = craft==1. && atlasUv.y<.79 ? convex : n;
+            }
           #endif
         #endif
         float rim;
@@ -603,6 +687,16 @@ export class VoxelSprites {
             color += (albedo+.08) * windowSpill(vWorld,cardN,view,0.);
           #endif
         #endif
+        #ifdef SILHOUETTE
+          float texelSpan=max(pixel.x/spriteTexel.x,pixel.y/spriteTexel.y);
+          color=finishCard(color,albedo,cardN,view,atlasUv,rim,detail,texelSpan,
+            dot(local.xy,vec2(-.36,.81)));
+          if (illustrated && craft==3.) {
+            float flame=smoothstep(.53,.89,pigment.r)*smoothstep(.07,.37,pigment.g-pigment.b);
+            float flicker=sin(smokeTime*23.+atlasUv.x*14.+atlasUv.y*8.);
+            color+=vec3(1.,.45,.055)*flame*(.72+.2*flicker);
+          }
+        #endif
         float portal = step(8.,floor(vParams.x));
         color += emberRim * vec3(.23,.055,.012) * rim * mix(.36,1.,portal)
           * mix(1.,.26+.74*(1.-smoothstep(.30,.90,vHeight)),portal);
@@ -668,6 +762,7 @@ export class VoxelSprites {
   }
 
   setShadowsEnabled(enabled: boolean): void { this.shadowsEnabled = enabled; }
+  private readonly illustrations = new Map<number, {texture:THREE.CanvasTexture; kind:number; footfall:{value:number}}>();
   private readonly paintTargets = new Map<THREE.ShaderMaterial, number>();
 
   setPaint(atlas: SpriteAlbedoAtlas): void {
@@ -683,6 +778,9 @@ export class VoxelSprites {
 
   private paintSprite(material: THREE.ShaderMaterial, selector: number): void {
     const { defines, uniforms } = material;
+    // The optional desktop atlas may arrive after flight begins. Keep
+    // the same illustrated poses as the browser when it does.
+    if (this.illustrations.has(selector)) return;
     const rect = this.spriteAlbedo?.selectors.get(selector);
     if (rect && this.albedoTexture) {
       const { width, height } = this.spriteAlbedo!.image;
@@ -713,6 +811,8 @@ export class VoxelSprites {
     const uniforms = { ...source.uniforms, spriteTex: { value: texture },
       spriteTexel: { value: new THREE.Vector2(1 / image.width, 1 / image.height) } };
     const defines: Record<string, number> = { ...source.defines, DISTANT_SPRITE: 1 };
+    const kind=surfaceFor(selector,this.bank);
+    if (!this.relief) Object.assign(uniforms, {surface:{value:kind ? finish[kind] : 0}});
     if (!this.relief && !transparent) {
       let shape=this.shapeTextures.get(selector);
       if (!shape) {
@@ -724,7 +824,25 @@ export class VoxelSprites {
       }
       if (breaker) defines.BREAKER=1;
       defines.SILHOUETTE=1;
-      Object.assign(uniforms,{shapeTexture:{value:shape}});
+      let illustration = this.illustrations.get(selector);
+      if (!illustration) {
+        const prop = !image.animated && craftSurface(selector,image.width,image.height);
+        const surface = prop || figureSurface(selector,image.width,image.height,image.pixels)
+          || (!image.animated && ornamentSurface(selector,image.width,image.height));
+        if (surface) {
+          const texture = new THREE.CanvasTexture(surface);
+          texture.flipY = false;
+          texture.premultiplyAlpha = true;
+          const kind = !prop ? 4 : selector<=95 ? 1 : selector<=109 ? 2 : 3;
+          const footfall = {value:image.animated ? stepOffset(image.pixels,image.width) : 0};
+          illustration = { texture, kind, footfall };
+          this.illustrations.set(selector,illustration);
+        }
+      }
+      Object.assign(uniforms,{
+        shapeTexture:{value:shape}, craftMap:{value:illustration?.texture ?? shape},
+        craft:{value:illustration?.kind ?? 0}, footfall:illustration?.footfall ?? {value:0},
+      });
     }
     const material = new THREE.ShaderMaterial({
       uniforms, defines,
@@ -744,6 +862,8 @@ export class VoxelSprites {
     if (frame.palette.length !== 768) throw new Error('Invalid native palette');
     this.pixelState.apply(tmapPixels, (selector, pixels) => {
       this.images.get(selector)!.pixels = pixels.slice(); this.nearest.delete(selector);
+      const illustration = this.illustrations.get(selector);
+      if (illustration?.kind===4) illustration.footfall.value=stepOffset(pixels,this.images.get(selector)!.width);
       const texture = this.flatTextures.get(selector);
       if (texture) { texture.image.data = this.images.get(selector)!.pixels; texture.needsUpdate = true; }
       const shape=this.shapeTextures.get(selector);
@@ -972,6 +1092,7 @@ export class VoxelSprites {
     for (const material of this.flatMaterials.values()) material.dispose();
     for (const texture of this.flatTextures.values()) texture.dispose();
     for (const texture of this.shapeTextures.values()) texture.dispose();
+    for (const {texture} of this.illustrations.values()) texture.dispose();
     this.albedoTexture?.dispose();
   }
 
@@ -984,6 +1105,7 @@ export class VoxelSprites {
     for (const key of this.batches.keys()) this.removeBatch(key);
     this.releaseSpriteBuffers();
     this.flatMaterials.clear(); this.flatTextures.clear(); this.shapeTextures.clear();
+    this.illustrations.clear();
     this.geometries.clear(); this.palette.dispose(); this.shade.dispose(); this.blend.dispose(); this.opaque.dispose(); this.translucent.dispose();
   }
 }
