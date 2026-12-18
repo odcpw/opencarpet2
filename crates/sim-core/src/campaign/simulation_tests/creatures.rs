@@ -296,6 +296,7 @@
         area_damage::start_player_damage_trace(player_handle);
         let mut contacts = BTreeSet::new();
         let mut ranged = BTreeSet::new();
+        let mut duel = None;
         let mut observations = Vec::new();
         let mut interceptions = 0;
         for turn in 0..960 {
@@ -325,7 +326,30 @@
                             })
                 })
                 .copied();
-            let position = if let Some(shot) = shot {
+            // A Firefly keeps shooting while its target stays in range. Once a
+            // shot lands, break range for one scan and return to that shooter's
+            // orbit. Intercept its charge using only player movement.
+            let shooter = duel.and_then(|(handle, retreat_until): (SourceEntityHandle, i32)| {
+                if session.source_arena().handle(handle.source_slot) != Some(handle) {
+                    return None;
+                }
+                session.world_objects().authored_class5().iter()
+                    .find(|row| row.source_entity_index == handle.source_slot && row.active)
+                    .map(|row| (row, retreat_until))
+            });
+            let position = if let Some((actor, retreat_until)) = shooter {
+                let mut position = actor.position;
+                let distance = if turn < retreat_until {
+                    8192
+                } else if matches!(actor.byte_0x46_70, 7 | 8) {
+                    0
+                } else {
+                    2048
+                };
+                let yaw = session.entities()[usize::from(player)].yaw;
+                crate::move_entity(&mut position, yaw, 0, -distance);
+                position
+            } else if let Some(shot) = shot {
                 let mut position = shot.position;
                 crate::move_entity(&mut position, shot.yaw, shot.pitch, shot.actual_speed);
                 interceptions += 1;
@@ -517,6 +541,7 @@
                 {
                     if projectile {
                         ranged.insert((producer.source_slot, producer.generation));
+                        duel.get_or_insert((producer, turn + 1 + i32::from(FIREFLY_CLASS_PROPERTIES.scan_period)));
                     } else {
                         contacts.insert((producer.source_slot, producer.generation));
                     }

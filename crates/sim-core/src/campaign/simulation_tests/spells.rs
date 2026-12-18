@@ -5625,16 +5625,32 @@
             "source upkeep must publish the single player life to every damage carrier"
         );
 
-        campaign
-            .simulation_mut()
-            .apply_class10_model0_damage(economy::damage::Class10Model0Step {
+        let hit = |campaign: &mut CampaignSession, position| {
+            campaign.simulation_mut().apply_class10_model0_damage(economy::damage::Class10Model0Step {
                 live: true,
                 first_impact: true,
                 damage_pulse: true,
                 owner_entity_index: DRAGON_SLOT,
                 payload: DRAGON_FIREBALL_DAMAGE,
-                position: player_position,
+                position,
             });
+        };
+        // The first 100 player visits are protected even outdoors. Verify the
+        // blocked hit, then deliver the same pulse after natural expiry.
+        assert_eq!(live.player_protection_ticks, 98);
+        hit(&mut campaign, player_position);
+        for remaining in (0..98).rev() {
+            let _ = campaign.step(PlayerCommand::default(), 0);
+            let live = &campaign.simulation().session.state.live;
+            assert_eq!(live.player_protection_ticks, remaining);
+            if remaining == 97 {
+                assert_eq!(live.player_life, 2_010);
+            }
+        }
+        let live = &campaign.simulation().session.state.live;
+        let before_hit = live.player_life;
+        let position = live.core.state.position;
+        hit(&mut campaign, position);
         let player = &campaign.simulation().session.state.live.arena.entities
             [usize::from(player_entity_index)];
         assert_eq!(
@@ -5661,7 +5677,7 @@
                 live.shared_spells.player_entity.life,
                 live.arena.entities[usize::from(player_entity_index)].life,
             ),
-            (1_505, 1_505, 1_505),
+            (before_hit - 500, before_hit - 500, before_hit - 500),
             "one 500 pulse starts the source cooldown before same-visit outdoor upkeep"
         );
         assert_eq!(

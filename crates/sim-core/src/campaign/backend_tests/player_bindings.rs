@@ -1345,14 +1345,20 @@
             )
             .unwrap();
         assert_eq!(player_spell_projectile_count(&session), 1);
+        let authored_projectiles = session
+            .backend()
+            .campaign
+            .simulation()
+            .world_objects()
+            .fireball_projectiles();
+        // The projectile carries one fifth of the mana charged on this cast.
+        assert_eq!(base_projectiles.len(), 1);
+        assert_eq!(base_projectiles[0].source_mana, 20);
+        let mut expected_projectiles = base_projectiles;
+        expected_projectiles[0].source_mana = 40;
         assert_eq!(
-            session
-                .backend()
-                .campaign
-                .simulation()
-                .world_objects()
-                .fireball_projectiles(),
-            base_projectiles.as_slice(),
+            authored_projectiles,
+            expected_projectiles.as_slice(),
             "mana cost must not rewrite projectile identity or trajectory"
         );
         assert_eq!(
