@@ -1332,6 +1332,11 @@ let stream: OriginalStream<BridgeState> | undefined;
 let nextStreamAttempt = 0;
 let streamOpening = false;
 
+function recoveringSeat(): boolean {
+  return hasCoopSlot && playing && !!stream && !stream.active &&
+    (streamOpening || performance.now() >= nextStreamAttempt);
+}
+
 async function openFlightStream(): Promise<void> {
   if (streamOpening || stream?.active || leavingPage) return;
   streamOpening = true;
@@ -1518,7 +1523,9 @@ function clearInput(preserveFullStop = false): void {
   if (connected && playing) {
     if (localGame) localGame.sendControl({action: 'reset_input'});
     else if (stream?.active) stream.resetInput();
-    else if (!leavingPage) void post('/control', { action: 'reset_input' }).catch(fail);
+    // The host releases input when the old stream closes. A delayed HTTP
+    // reset could otherwise clear a new cast on the replacement stream.
+    else if (!leavingPage && !recoveringSeat()) void post('/control', { action: 'reset_input' }).catch(fail);
   }
   flightMouse.clear(); queuedCasts = 0; queuedRecovery = false;
   removeCastleStage = false; surrenderPlayer = false;
@@ -1749,12 +1756,15 @@ async function pollFrame(forceNative = false): Promise<void> {
     const waitParam = playing && !forceNative && lastFrame ? '&wait=1' : '';
     const endpoint = bundled ? '/world-packet' + (lastFrame ? `?after=${lastFrame.sequence}&generation=${lastFrame.runtimeGeneration}${waitParam}${slotSuffix('&')}` : slotSuffix('?'))
       : (geometry ? '/world-frame' : '/frame') + slotSuffix('?');
-    // A slow guest can lose the delta stream and then spend longer than
-    // the server's snapshot history fetching terrain over HTTP. Reopen the
-    // same seat in the background so a fresh frame and terrain arrive together.
-    if (bundled && hasCoopSlot && playing && stream && !stream.active && performance.now() >= nextStreamAttempt)
-      void openFlightStream();
     const pushed = bundled && stream?.active ? await stream.next(forceNative ? undefined : lastFrame?.sequence, lastFrame?.runtimeGeneration) : undefined;
+    // next() can wake because its socket closed. Give the same seat a fresh
+    // stream before issuing any HTTP reads. Otherwise a late terrain timeout
+    // can stop a healthy replacement. Failed handshakes retain HTTP and backoff.
+    if (pushed) nextStreamAttempt = 0;
+    else if (bundled && recoveringSeat()) {
+      await openFlightStream();
+      if (version !== controlVersion || !connected || streamOpening || stream?.active) return;
+    }
     const response = pushed ? undefined : await gameRequest(API + endpoint, { cache: 'no-store', signal: AbortSignal.timeout(10000) });
     if (version !== controlVersion) return;
     if (response?.status === 204) {
@@ -2129,6 +2139,7 @@ function requestInputFlush(immediate = false): void {
   }
 }
 async function sendInput(): Promise<void> {
+  if (recoveringSeat()) return;
   if (!playing || busy || inputBusy) return;
   const landscape = landscapeInput();
   if (landscape && (document.hidden || !document.hasFocus())) return;

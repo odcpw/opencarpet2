@@ -83,6 +83,13 @@ async function soak(players, games, seconds) {
 function trackGameStream() {
   const NativeSocket = WebSocket;
   window.gameStreams = [];
+  const fetch = window.fetch.bind(window);
+  window.snapshotReads = 0;
+  window.fetch = (resource, ...args) => {
+    const url = new URL(resource instanceof Request ? resource.url : resource, location.href);
+    if (['/original-api/world-packet', '/original-api/terrain'].includes(url.pathname)) window.snapshotReads++;
+    return fetch(resource, ...args);
+  };
   window.WebSocket = class extends NativeSocket {
     constructor(...args) {
       super(...args);
@@ -95,6 +102,7 @@ async function reconnect(frame, players) {
   const before = await frame.evaluate(() => {
     const socket = window.gameStreams.at(-1);
     if (socket?.readyState !== WebSocket.OPEN) throw new Error('Guest stream was not open');
+    window.snapshotReads = 0;
     socket.close(1000, 'Test interruption');
     return window.gameStreams.length;
   });
@@ -104,6 +112,7 @@ async function reconnect(frame, players) {
   await frame.waitForFunction(({t, players}) => Number(window.originalMetrics.render_tick) >= t + 20 &&
     window.originalState.coop.human_count === players, {t: resumed, players}, { timeout: 30000 });
   assert.equal(await frame.evaluate(() => window.gameStreams.at(-1).url === window.gameStreams[0].url), true);
+  assert.equal(await frame.evaluate(() => window.snapshotReads), 0, 'HTTP snapshot raced the replacement stream');
   console.log('PASS guest stream recovered in flight');
 }
 
