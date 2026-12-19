@@ -5,7 +5,7 @@ use super::{
     GameDefinition, Result, SPEED_MULTIPLIERS_CAPABILITY_ID, SemanticId, SemanticValue,
 };
 use crate::{FlightTuning, goat::GoatBehaviorConfig};
-use sim_definition::adapter::definition_error;
+use sim_definition::definition_error;
 use sim_definition::level_definition::{CreatureKind, LevelEntityKind};
 
 pub const PLAYER_MAX_FORWARD_SPEED_ID: &str = "flight.player.max_forward_speed";

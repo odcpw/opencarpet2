@@ -208,7 +208,6 @@ impl Fireflies {
             .map(|(&id, row)| (id, row.peer()))
             .collect();
         let row = self.rows.get_mut(&slot).expect("live Firefly slot");
-        let mut events = Vec::new();
         let lifecycle = portable::lifecycle(
             &mut row.source,
             &row.runtime,
@@ -216,7 +215,7 @@ impl Fireflies {
             world,
             Some(FireflyDamageObservation::without_child(attacker_is_firefly)),
             |_| attacker_is_firefly,
-            &mut events,
+            |_, _, _, _| {},
         )?;
         if linked_hit && linked_parent == slot {
             row.source.word_0x96_150 = attacker;

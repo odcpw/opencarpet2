@@ -11,4 +11,4 @@ workspace = true
 
 [dependencies]
 serde = { version = "=1.0.229", features = ["derive"] }
-sim-definition = { path = "../sim-definition" }
+sim-definition = { path = "../sim-definition", default-features = false }

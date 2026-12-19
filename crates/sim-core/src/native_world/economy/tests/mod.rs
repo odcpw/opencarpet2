@@ -14,6 +14,7 @@ mod castle_auxiliaries;
 mod castle_collection;
 mod castle_construction;
 mod castle_projectile;
+mod combat_traces;
 mod fireball;
 mod mana;
 mod possession;

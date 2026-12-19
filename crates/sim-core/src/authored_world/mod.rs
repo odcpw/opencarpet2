@@ -27,7 +27,9 @@ mod resolver;
 mod scenery;
 mod semantic_input;
 // Preserve the pre-existing package discovery API for downstream games.
-pub use crate::game_packages::{PackageSetKind, has_authored_manifest, package_set_kind, package_set_kind_strict};
+pub use crate::game_packages::{PackageSetKind, has_authored_manifest, package_set_kind};
+#[cfg(feature = "mc2")]
+pub use crate::game_packages::package_set_kind_strict;
 pub use replay::AuthoredSaveKind;
 pub use resolver::AuthoredRuntimePackageResolver;
 pub use semantic_input::semantic_player_command;

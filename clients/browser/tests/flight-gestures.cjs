@@ -39,7 +39,15 @@ async function checkHands(page, frame = page) {
     else await frame.evaluate(i => { flightProbe.buttons[i] = 1; }, index);
     await ticks(24);
     if (device === 'mouse') await page.mouse.up();
-    else await frame.evaluate(i => { flightProbe.buttons[i] = 0; }, index);
+    else {
+      // Check the actual next gamepad poll. Five server ticks can arrive
+      // in a burst when a browser is catching up after a slow render.
+      const released = await frame.evaluate(i => new Promise(resolve => {
+        flightProbe.buttons[i] = 0;
+        requestAnimationFrame(() => resolve(flightProbe.commands.at(-1)));
+      }), index);
+      assert.ok(released && !released['cast_' + hand + '_held'], 'pad ' + hand + ' waited past its release frame');
+    }
     await ticks(5);
     const messages = await frame.evaluate(() => flightProbe.commands);
     const press = 'cast_' + hand, held = press + '_held';

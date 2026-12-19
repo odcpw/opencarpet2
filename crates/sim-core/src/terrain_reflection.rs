@@ -2,7 +2,7 @@
 
 pub use sim_terrain_reflection::*;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mc2"))]
 mod compatibility_tests {
     use super::*;
     use crate::{

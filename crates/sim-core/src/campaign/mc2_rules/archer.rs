@@ -19,9 +19,9 @@ pub const ARCHER_RENDER_MODE: u8 = 20;
 pub const ARCHER_LOGICAL_HEIGHT: u16 = 250;
 pub const ARCHER_ATTACK_RENDER_INDEX_A: u16 = 1;
 pub const ARCHER_ATTACK_BASE_TMAP_A: u16 = 11;
-pub const ARCHER_ATTACK_RENDER_INDEX_B: u16 = 206;
+
 pub const ARCHER_ATTACK_BASE_TMAP_B: u16 = 121;
-pub const ARCHER_ATTACK_LOGICAL_HEIGHT_B: u16 = 240;
+
 pub const ARCHER_ARROW_SPEED: i16 = 384;
 pub const ARCHER_ARROW_LIFETIME_TICKS: i16 = 5_120 / ARCHER_ARROW_SPEED;
 pub const ARCHER_ARROW_PAYLOAD: i32 = crate::level_definition::ARCHER_CLASS_PROPERTIES.arrow_damage as i32;
@@ -54,3 +54,5 @@ pub struct ArcherArrowProjectile {
     pub sound_initialized: bool,
     pub active: bool,
 }
+
+pub use crate::native_world::creatures::archer::{ARCHER_ATTACK_RENDER_INDEX_B, ARCHER_ATTACK_LOGICAL_HEIGHT_B};

@@ -15,8 +15,12 @@ The separate public multiplayer demo uses `--mc2-demo` and a dedicated
 five-mission installation. The launcher never selects this mode. Full-game
 rooms and invitations stay on the player's own server.
 
-The host browser starts preparing one session while players are still in
-the room. Launch and join requests acquire that same session. If the last
+The room shares one session during setup and play. Living World browsers
+can prepare the selected map's static artwork before launch. The server
+confirms which package Rust opened before the browser uses that scene.
+A change in PvP player count can require a different package. In that
+case the client discards the preview and loads the selected world.
+Input and simulation updates start only after seat assignment. If the last
 player leaves a waiting room, the lobby releases the unused bridge.
 Set `MC2_TEST_DIRECT_INVITE=1` to exercise the room URL and name prompt
 instead of manual code entry. The browser test also checks the in-flight
@@ -26,6 +30,12 @@ Set `MC2_TEST_REJOIN=1` to disconnect and rejoin the waiting room and
 Use `MC2_TEST_GUEST_LOOK=living` for everyone to use the default graphics.
 Set `MC2_TEST_PLAYERS` to 2, 3 or 4. Each browser must render its first
 frame and advance another 30 simulation ticks in the same game process.
+For a four-seat timing check use `clients/browser/tests/hosted_flight.py`
+with the installed manifest, `--players 4 --launch-budget-ms 5000` and
+the paths to the built lobby, web root and frontend library. This measures
+from the host's Launch action through the animation frame following each
+player's first world and HUD draw. Every seat must meet the budget in
+both modes. Report room entry separately because it overlaps preparation.
 
 ## Reproduce on Linux
 

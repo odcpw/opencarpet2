@@ -266,7 +266,7 @@ const ENTITY_RECORD_BYTES: usize = 176;
 const ENTITY_RECORD_BYTES_U16: u16 = 176;
 /// `DisableEntityDrawing04_57F10` sets byte 17 bit 2 of the exported entity
 /// control dword (the source dword value is 0x400).
-const ENTITY_DRAW_DISABLED_BIT: u32 = 0x0000_0400;
+use crate::world::SOURCE_DISABLED_FLAG as ENTITY_DRAW_DISABLED_BIT;
 const PLAYER_COUNT: usize = 8;
 const PLAYER_COUNT_I16: i16 = 8;
 const PLAYER_COUNT_U32: u32 = 8;
@@ -506,6 +506,8 @@ const LEVEL2_V5_PACKAGE_MEMBERS: [(&str, usize); 14] = [
 mod castle_build_data;
 use castle_build_data::parse_castle_stage_footprints;
 pub(crate) use castle_build_data::load_qualified_castle_stage_footprints;
+mod splash;
+pub use splash::AuthoredModel5WaterSplashSource;
 mod source_kill_score;
 pub(crate) mod mana_sphere;
 mod particle_collision;
@@ -1299,36 +1301,6 @@ pub struct AuthoredModel53Source {
     pub sprite_index: u16,
     pub last_sound_id: u16,
     pub water_spawn_requested: bool,
-    pub position: Position,
-    pub phase: u8,
-    pub drawing_enabled: bool,
-    pub active: bool,
-}
-
-/// The class-10/model-5/action-5 effect created by remc2's
-/// `NewAdd0A05_4E570`, including authored group rows and model-53's water
-/// branch. It remains a live mapped source row until its action-5 lifecycle
-/// retires it.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct AuthoredModel5WaterSplashSource {
-    pub source_entity_index: u16,
-    pub entity_id: u16,
-    pub entity_rng: u16,
-    pub source_class: u8,
-    pub model: u8,
-    pub action: u8,
-    pub max_life: i16,
-    pub life: i16,
-    pub subspell_index: u16,
-    pub dword_0x10: i32,
-    pub control_flags: u32,
-    pub sprite_index: u16,
-    pub animation_frame: u8,
-    /// None uses the current sprite's retained particle animation limit.
-    pub animation_limit: Option<u8>,
-    pub actual_speed: i16,
-    pub collision_axes: Option<[i16; 4]>,
-    pub last_sound_id: u16,
     pub position: Position,
     pub phase: u8,
     pub drawing_enabled: bool,
@@ -8069,7 +8041,6 @@ fn load_campaign_castle_stage_footprints(
     }
     Ok((footprints, house_footprints))
 }
-
 
 #[derive(Debug, Default)]
 struct LevelOneCacheAssets {

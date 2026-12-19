@@ -4,9 +4,12 @@
 //! This owner changes only the Archer row, its own state and explicit effects;
 //! it never borrows a session, scheduler, or economy.
 
+#[cfg(feature = "mc2")]
 pub(crate) mod mc2;
 mod spawn;
-pub(crate) use spawn::{ArcherConstructorPayload, ArcherSpawnBinding, spawn_archer};
+#[cfg(feature = "mc2")]
+pub(crate) use spawn::ArcherConstructorPayload;
+pub(crate) use spawn::{ArcherSpawnBinding, spawn_archer};
 
 use crate::combat::actors::{consume_damage, inherit_linked_life};
 use crate::level_definition::ARCHER_CLASS_PROPERTIES;
@@ -46,8 +49,8 @@ pub(crate) const ARCHER_COLLISION_VERTICAL_OFFSET: i16 = 125;
 /// SetEntityIndexAndRot sets array.yaw from particle rotSpeed/2 before
 /// SetEntityShiftRot installs the Archer's horizontal and height extents.
 pub(crate) const fn collision_vertical_offset(particle: u16) -> i16 {
-    if particle == crate::campaign::mc2_rules::archer::ARCHER_ATTACK_RENDER_INDEX_B {
-        (crate::campaign::mc2_rules::archer::ARCHER_ATTACK_LOGICAL_HEIGHT_B / 2) as i16
+    if particle == ARCHER_ATTACK_RENDER_INDEX_B {
+        (ARCHER_ATTACK_LOGICAL_HEIGHT_B / 2) as i16
     } else {
         ARCHER_COLLISION_VERTICAL_OFFSET
     }
@@ -226,7 +229,7 @@ pub struct ArcherProjectile {
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ArrowCollisionTarget {
-    pub target: crate::native_world::economy::projectile_targets::FireballCollisionTarget,
+    pub target: crate::native_world::FireballCollisionTarget,
     pub half_depth: i16,
     pub control_flags: u32,
     pub mana: i32,
@@ -1961,3 +1964,6 @@ pub(crate) fn step_archer_arrow(
     child.phase = child.phase.wrapping_add(1);
     effects
 }
+
+pub const ARCHER_ATTACK_RENDER_INDEX_B: u16 = 206;
+pub const ARCHER_ATTACK_LOGICAL_HEIGHT_B: u16 = 240;

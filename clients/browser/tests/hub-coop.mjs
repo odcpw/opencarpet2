@@ -91,8 +91,10 @@ try {
   await host.locator('#roster .ready').nth(playerCount - 1).waitFor();
   assert.ok((await host.innerText('#count')).includes(`${playerCount} of ${playerCount} ready`));
   const launchStart = performance.now();
+  const launchEpoch = performance.timeOrigin + launchStart;
   await host.click('#launch');
 
+  const rendered = [], viewTimes = [];
   const games = await Promise.all(players.map(async (page, index) => {
     const game = page.frameLocator('#flight-frame').locator('body[data-game-menu=flight]');
     await game.waitFor({ timeout: 150_000 });
@@ -102,13 +104,26 @@ try {
     assert.equal(params.get('coop'), room);
     const guestPresentation = {classic: 'original', repainted: 'repainted', living: 'tribute'}[guestLook];
     assert.equal(await game.getAttribute('data-presentation'), index ? guestPresentation : 'tribute');
+    // Start observing each player independently. The DOM can enter flight
+    // before a frame has been drawn. Include the host click and all setup.
+    viewTimes[index] = performance.now() - launchStart;
+    await frame.waitForFunction(
+      () => Number.isFinite(Number(window.originalMetrics?.render_tick)), null, {timeout: 60_000}
+    );
+    // Use the browser's own next animation frame after the world and HUD
+    // draw. Polling and Playwright's transport can lag a busy GPU by seconds.
+    await frame.waitForFunction(() => performance.getEntriesByName('first-flight-paint').length > 0);
+    rendered[index] = await frame.evaluate(start => performance.timeOrigin +
+      performance.getEntriesByName('first-flight-paint')[0].startTime - start, launchEpoch);
+    assert.ok(rendered[index] > 0, 'No world may be presented before launch');
     return frame;
   }));
-  const views = performance.now();
-  // The menu can disappear before the first world frame has been drawn.
-  await Promise.all(games.map(game => game.waitForFunction(
-    () => Number.isFinite(Number(window.originalMetrics?.render_tick)), null, {timeout: 60_000})));
-  const flight = performance.now();
+  const slowest = Math.max(...rendered);
+  const mode = arena ? 'pvp' : 'coop';
+  console.log(`Guest to roster ${joinTimes.join(', ')} ms, Launch to all flight views ${Math.round(Math.max(...viewTimes))} ms, all rendered ${Math.round(slowest)} ms`);
+  console.log(`${mode} Launch to rendered frame by slot (ms): ${rendered.map(Math.round).join(', ')}`);
+  const budget = Number(process.env.MC2_TEST_LAUNCH_BUDGET_MS ?? Infinity);
+  assert.ok(slowest < budget, `${mode} slowest player took ${slowest.toFixed(1)} ms, budget < ${budget} ms`);
 
   await Promise.all(games.map(async game => {
     const start = await game.evaluate(() => Number(window.originalMetrics.render_tick));
@@ -120,9 +135,7 @@ try {
     await games[1].waitForFunction(() => Number(window.originalArtMetrics?.tick) > 0);
   }
   assert.equal((await health()).mc2_pool.active, 1, 'All players must share one campaign process');
-  const mode = arena ? 'pvp' : 'coop';
   for (const game of games) assert.equal(await game.evaluate(() => window.originalState.coop.mode), mode);
-  console.log(`Guest to roster ${joinTimes.join(', ')} ms, Launch to all flight views ${Math.round(views - launchStart)} ms, all rendered ${Math.round(flight - launchStart)} ms`);
   const guestFrame = games[1];
   assert.match(await guestFrame.locator('#coop-status-pill').innerText(), arena ? /^PvP/ : /^Co-op/);
   const menu = guestFrame.locator('#quake-console');

@@ -7,7 +7,7 @@
       "access": "writable",
       "disposition": "The selected policy sets perception flags consumed by the scheduled creature turn.",
       "implementation_file": "src/native_world/creatures/goat.rs",
-      "implementation_sha256": "f2f43e97cfd25df52be099fddef7a3f0a7b24009d1c35ca664c09a63e07bdda2",
+      "implementation_sha256": "106d81116122b17e5ef8f10c70429052553870c0fbdb31f06776a70522c67871",
       "descriptor_provenance_sha256": "8d57a0ecf38907f10c619f4e0948a3e81c5ab5ec0a06f3ff8ddce9f572605e01",
       "required_anchors": [
         "pub fn step_with_players<W: FlightWorld>",
@@ -49,7 +49,7 @@
       "access": "writable",
       "disposition": "The positive acceleration step feeds the movement decoder.",
       "implementation_file": "src/game_definition/runtime.rs",
-      "implementation_sha256": "a0f5c22586c110d1b8e27db1bc9364a201e8be45a98c5c1beb6d2b6af37c9db0",
+      "implementation_sha256": "80aec8ed58906e4bc43842f671fb70f6a681f1c3729ba6892b027ab63c29b177",
       "descriptor_provenance_sha256": "171fed6decdb5bf26b89d8067ed6ace8912e6e3baee7353e98f9cb1ec9955be3",
       "required_anchors": [
         "let forward_acceleration = i16::try_from(*value)",
@@ -68,7 +68,7 @@
       "access": "writable",
       "disposition": "The configured forward limit bounds the target speed independently of the reverse limit.",
       "implementation_file": "src/game_definition/runtime.rs",
-      "implementation_sha256": "a0f5c22586c110d1b8e27db1bc9364a201e8be45a98c5c1beb6d2b6af37c9db0",
+      "implementation_sha256": "80aec8ed58906e4bc43842f671fb70f6a681f1c3729ba6892b027ab63c29b177",
       "descriptor_provenance_sha256": "171fed6decdb5bf26b89d8067ed6ace8912e6e3baee7353e98f9cb1ec9955be3",
       "required_anchors": [
         "let max_forward_speed = i16::try_from(*value)",
@@ -122,7 +122,7 @@
       "access": "writable",
       "disposition": "The speed holder selects its movement multiplier by tier.",
       "implementation_file": "src/game_definition/runtime.rs",
-      "implementation_sha256": "a0f5c22586c110d1b8e27db1bc9364a201e8be45a98c5c1beb6d2b6af37c9db0",
+      "implementation_sha256": "80aec8ed58906e4bc43842f671fb70f6a681f1c3729ba6892b027ab63c29b177",
       "descriptor_provenance_sha256": "3b01de678aff9f8662ef22a4790d5a47cb152de25592c3eeb42183e4783c503f",
       "required_anchors": [
         "spell.speed.tier0.multiplier",
@@ -141,7 +141,7 @@
       "access": "writable",
       "disposition": "The speed holder selects its movement multiplier by tier.",
       "implementation_file": "src/game_definition/runtime.rs",
-      "implementation_sha256": "a0f5c22586c110d1b8e27db1bc9364a201e8be45a98c5c1beb6d2b6af37c9db0",
+      "implementation_sha256": "80aec8ed58906e4bc43842f671fb70f6a681f1c3729ba6892b027ab63c29b177",
       "descriptor_provenance_sha256": "3b01de678aff9f8662ef22a4790d5a47cb152de25592c3eeb42183e4783c503f",
       "required_anchors": [
         "spell.speed.tier1.multiplier",
@@ -160,7 +160,7 @@
       "access": "writable",
       "disposition": "The speed holder selects its movement multiplier by tier.",
       "implementation_file": "src/game_definition/runtime.rs",
-      "implementation_sha256": "a0f5c22586c110d1b8e27db1bc9364a201e8be45a98c5c1beb6d2b6af37c9db0",
+      "implementation_sha256": "80aec8ed58906e4bc43842f671fb70f6a681f1c3729ba6892b027ab63c29b177",
       "descriptor_provenance_sha256": "3b01de678aff9f8662ef22a4790d5a47cb152de25592c3eeb42183e4783c503f",
       "required_anchors": [
         "spell.speed.tier2.multiplier",

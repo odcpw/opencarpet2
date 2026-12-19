@@ -135,7 +135,7 @@ pub const VILLAGER_APPEARANCES: [SettlementAppearanceBinding; 9] = [
 ];
 
 use crate::{
-    ArtifactKind, ArtifactNode, DefinitionError, DefinitionErrorCode, GameDefinition, GamePackage,
+    ArtifactKind, ArtifactNode, GameDefinition, GamePackage,
     PackageProvenance, RequiredCapability, SemanticId, SemanticValue,
     level_definition::{
         AbsenceCountdownDefinition, ActivationGroupId, CaveCorridorDefinition,
@@ -149,14 +149,7 @@ use crate::{
     runtime_flow::RuntimeFlowDefinition,
 };
 
-#[must_use]
-pub fn definition_error(
-    code: DefinitionErrorCode,
-    path_or_id: impl Into<String>,
-    message: impl Into<String>,
-) -> DefinitionError {
-    DefinitionError::new(code, path_or_id, message)
-}
+pub use crate::definition_error;
 
 #[must_use]
 pub fn with_level_definition(

@@ -7,6 +7,23 @@ publish.workspace = true
 rust-version.workspace = true
 build = "build.rs"
 
+[features]
+default = ["mc2"]
+mc2 = [
+    "sim-definition/mc2",
+    "dep:sim-archer-tmap",
+    "dep:sim-classic-hd-display",
+    "dep:sim-combat-tmap",
+    "dep:sim-economy-tmap",
+    "dep:sim-enhanced-presentation",
+    "dep:sim-firefly-tmap",
+    "dep:sim-frozen-actor-tmap",
+    "dep:sim-goat-map-chain",
+    "dep:sim-goat-tmap",
+    "dep:sim-ss2-tmap",
+    "dep:sim-static-world-tmap",
+]
+
 [lints]
 workspace = true
 
@@ -17,19 +34,19 @@ serde_cbor = "=0.11.2"
 flate2 = "=1.1.11"
 base64 = "=0.22.1"
 sha2 = "=0.10.9"
-sim-archer-tmap = { path = "../sim-archer-tmap" }
+sim-archer-tmap = { path = "../sim-archer-tmap", optional = true }
 sim-classic-hd = { path = "../sim-classic-hd" }
-sim-classic-hd-display = { path = "../sim-classic-hd-display" }
+sim-classic-hd-display = { path = "../sim-classic-hd-display", optional = true }
 sim-collision = { path = "../sim-collision" }
-sim-combat-tmap = { path = "../sim-combat-tmap" }
+sim-combat-tmap = { path = "../sim-combat-tmap", optional = true }
 sim-countdown-switch = { path = "../sim-countdown-switch" }
-sim-definition = { path = "../sim-definition" }
-sim-economy-tmap = { path = "../sim-economy-tmap" }
-sim-enhanced-presentation = { path = "../sim-enhanced-presentation" }
-sim-firefly-tmap = { path = "../sim-firefly-tmap" }
-sim-frozen-actor-tmap = { path = "../sim-frozen-actor-tmap" }
-sim-goat-map-chain = { path = "../sim-goat-map-chain" }
-sim-goat-tmap = { path = "../sim-goat-tmap" }
+sim-definition = { path = "../sim-definition", default-features = false }
+sim-economy-tmap = { path = "../sim-economy-tmap", optional = true }
+sim-enhanced-presentation = { path = "../sim-enhanced-presentation", optional = true }
+sim-firefly-tmap = { path = "../sim-firefly-tmap", optional = true }
+sim-frozen-actor-tmap = { path = "../sim-frozen-actor-tmap", optional = true }
+sim-goat-map-chain = { path = "../sim-goat-map-chain", optional = true }
+sim-goat-tmap = { path = "../sim-goat-tmap", optional = true }
 sim-ground-motion = { path = "../sim-ground-motion" }
 sim-indexed-postprocess = { path = "../sim-indexed-postprocess" }
 sim-input = { path = "../sim-input" }
@@ -37,8 +54,8 @@ sim-music = { path = "../sim-music" }
 sim-render-camera = { path = "../sim-render-camera" }
 sim-renderable-map-chain = { path = "../sim-renderable-map-chain" }
 sim-session = { path = "../sim-session" }
-sim-ss2-tmap = { path = "../sim-ss2-tmap" }
-sim-static-world-tmap = { path = "../sim-static-world-tmap" }
+sim-ss2-tmap = { path = "../sim-ss2-tmap", optional = true }
+sim-static-world-tmap = { path = "../sim-static-world-tmap", optional = true }
 sim-terrain-grid = { path = "../sim-terrain-grid" }
 sim-terrain-presentation = { path = "../sim-terrain-presentation" }
 sim-terrain-reflection = { path = "../sim-terrain-reflection" }

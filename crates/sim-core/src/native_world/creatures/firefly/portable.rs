@@ -316,7 +316,7 @@ pub(crate) fn lifecycle<W: FlightWorld>(
     terrain: &W,
     observation: Option<FireflyDamageObservation>,
     attacker_is_firefly: impl Fn(u16) -> bool,
-    events: &mut Vec<EconomyEvent>,
+    damage_applied: impl FnOnce(u16, u16, i32, bool),
 ) -> Result<FireflyLifecycleStep, String> {
     let source_slot = source.source_entity_index;
     // sub_1C560 returns to base+1 before touching damage when its
@@ -401,12 +401,7 @@ pub(crate) fn lifecycle<W: FlightWorld>(
             );
         }
         if direct_attacker != 0 {
-            events.push(EconomyEvent::DamageApplied {
-                target_entity_index: source_slot,
-                attacker_entity_index: direct_attacker,
-                damage,
-                lethal,
-            });
+            damage_applied(source_slot, direct_attacker, damage, lethal);
         }
         return Ok(FireflyLifecycleStep {
             handled: true,

@@ -117,7 +117,7 @@ impl crate::world::effects::ImpactTerrain for AuthoredImpactTerrain<'_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mc2"))]
 mod tests {
     use super::*;
     use crate::{level_definition::EffectKind, world::effects::step_impact_row};

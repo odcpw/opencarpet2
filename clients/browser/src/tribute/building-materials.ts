@@ -38,16 +38,24 @@ function grain(i: number): number {
 
 // Broken edges in the limewash need several scales of wear. Evaluate
 // these once, before making the material's normal map and mip chain.
-function weather(x:number,y:number) {
-  const u=Math.floor(x),v=Math.floor(y),key=u+v*419;
+const WEATHER_STRIDE = 419;
+function weather(noise: Float64Array, x: number, y: number) {
+  const u=Math.floor(x),v=Math.floor(y),key=u+v*WEATHER_STRIDE;
   let a=x-u,b=y-v;
   a*=a*(3-2*a); b*=b*(3-2*b);
-  return (1-b)*(grain(key)*(1-a)+grain(key+1)*a)+b*(grain(key+419)*(1-a)+grain(key+420)*a);
+  const below = key + WEATHER_STRIDE;
+  return (1-b)*(noise[key]!*(1-a) + noise[key+1]!*a)
+    + b*(noise[below]!*(1-a) + noise[below+1]!*a);
 }
 
 /** Bake pigment, glass coverage and tangent-space relief once on load. Keep
  * fine detail in a mip chain so it integrates into the surface during flight. */
 export function buildingPixels(biome: BiomeId) {
+  // The four stain bands and drip field revisit the same lattice corners.
+  // Cache their exact values just for this bake. The finest band reaches
+  // (32 + 5 layer offsets) * 7.9 across and 32 * 9.8 down, rounded out.
+  const noise = new Float64Array(Math.ceil(32*9.8)*WEATHER_STRIDE + Math.ceil((32+5*49)*7.9) + 1);
+  for (let i=0; i<noise.length; i++) noise[i] = grain(i);
   const paint = new Uint8Array(6*AREA*4);
   const relief = new Uint8Array(paint.length);
   const height = new Float32Array(AREA);
@@ -83,9 +91,9 @@ export function buildingPixels(biome: BiomeId) {
         tone = .95+.092*grit+(ashlar-.5)*(.095+.22*foot)-.36*cut-.30*foot;
         lift = -.28*cut+.033*grit+.06*ashlar;
         const px=u+layer*49;
-        const stain=weather(px*.24,v*.52)*.41+weather(px*1.03,v*2.28)*.27
-          +weather(px*4.7,v*4.2)*.19+weather(px*7.9,v*9.8)*.13;
-        const drip=weather(px*2.84+stain,.39*v);
+        const stain=weather(noise,px*.24,v*.52)*.41+weather(noise,px*1.03,v*2.28)*.27
+          +weather(noise,px*4.7,v*4.2)*.19+weather(noise,px*7.9,v*9.8)*.13;
+        const drip=weather(noise,px*2.84+stain,.39*v);
         const run=clamp(1-Math.min(Math.abs(v-14.7),Math.abs(v-2.5))*.14);
         const breakage=stain+.088*grit+.079*run*drip+.14*clamp(1-Math.min(u,32-u)*.44)+.08*foot;
         if (breakage>.755) {
@@ -107,7 +115,8 @@ export function buildingPixels(biome: BiomeId) {
           tone = .86+grit*.09;
           glaze = .83;
         }
-        for (const [cx,top,width,bottom,door] of windows) {
+        for (let k=0; k<windows.length; k++) {
+          const w=windows[k]!, cx=w[0], top=w[1], width=w[2], bottom=w[3], door=w[4];
           const x=u-cx, q=Math.abs(x), radius=width*.5;
           if (q>radius+1.7 || v<top-1.25) continue;
           if (v>bottom+.44) {

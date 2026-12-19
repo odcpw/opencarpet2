@@ -5,8 +5,6 @@ use crate::Position;
 /// Original `struct_byte_0xc_12_15.byte[2] & 2`, used by `sub_49F90` to
 /// populate the replaceable-entity fallback stack.
 pub const SOURCE_REPLACEABLE_FLAG: u32 = 0x0002_0000;
-pub const SOURCE_DISABLED_FLAG: u32 = 0x0000_0400;
-pub(crate) const SOURCE_FADING_FLAG: u32 = 0x0000_2000;
 
 /// Source dword_38535 admits these collision candidates regardless of life.
 pub(crate) const fn collision_list_member(class: u8, model: u8) -> bool {
@@ -217,3 +215,6 @@ impl SourceEntityView {
         }
     }
 }
+
+pub use crate::world::SOURCE_DISABLED_FLAG;
+pub(crate) use crate::world::SOURCE_FADING_FLAG;

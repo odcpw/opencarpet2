@@ -6,15 +6,17 @@ use crate::level_definition::{CREATURE24_CLASS_PROPERTIES as RULES, Creature24Cl
 use crate::native_world::{ENTITY_DRAW_DISABLED_BIT, MapType, next_rng16};
 use crate::{FlightWorld, Position, angle_distance, heading_for_positions};
 
+#[cfg(feature = "mc2")]
 pub(crate) mod mc2;
 mod stage;
-#[cfg(test)]
+#[cfg(all(test, feature = "mc2"))]
 mod tests;
 
 pub(crate) use super::archer::{
     ArcherStageDescriptor as StageDescriptor, ArcherStageRuntime as StageRuntime,
     ArcherStageState as StageState,
 };
+#[cfg(feature = "mc2")]
 pub(crate) use stage::{bind_stage, stage_prepass};
 
 pub(crate) const SOURCE_MODEL: u8 = 24;

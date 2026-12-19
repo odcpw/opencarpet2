@@ -43,6 +43,8 @@ def run(args, arena):
                     raise RuntimeError("Local hub failed to start")
                 env.update(MC2_TEST_HUB=line.split()[-1], MC2_TEST_INVITE=token, MC2_TEST_REJOIN="1",
                            MC2_TEST_SECONDS=str(args.seconds), MC2_TEST_PLAYERS=str(args.players), MC2_TEST_GUEST_LOOK="living")
+                if args.launch_budget_ms is not None:
+                    env["MC2_TEST_LAUNCH_BUDGET_MS"] = str(args.launch_budget_ms)
                 env.pop("MC2_TEST_ARENA", None)
                 if arena:
                     env["MC2_TEST_ARENA"] = arena
@@ -76,6 +78,7 @@ if __name__ == "__main__":
     parser.add_argument("--port", type=int, default=18223)
     parser.add_argument("--players", type=int, choices=[2, 3, 4], default=2)
     parser.add_argument("--seconds", type=int, default=0)
+    parser.add_argument("--launch-budget-ms", type=int, help="Maximum Launch to last rendered player time per room")
     parser.add_argument("--crash", action="store_true", help="Kill the isolated test lobby after flight")
     options = parser.parse_args()
     for map_id in (None, "50"):

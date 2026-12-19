@@ -436,7 +436,7 @@ fn secret_replay_error(message: impl Into<String>) -> RuntimeTransitionError {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mc2"))]
 mod tests {
     use super::*;
     use crate::{

@@ -5,44 +5,67 @@ use std::cmp::Ordering;
 use spell_activation::{SpellActivationHolder, SpellCasterState, activate_spell};
 
 pub mod authored_world;
+#[cfg(feature = "mc2")]
 pub mod archer_tmap;
+#[cfg(feature = "mc2")]
 pub mod campaign;
 pub mod slot_arena;
 mod snapshot_serde;
 pub mod classic_hd;
+#[cfg(feature = "mc2")]
 pub mod classic_hd_display;
 pub mod classic_hd_raster;
+#[cfg(feature = "mc2")]
 pub mod classic_hd_render_graph;
+#[cfg(feature = "mc2")]
 pub mod classic_hd_sprites;
 pub mod classic_hd_terrain;
 pub mod combat;
 pub use sim_collision as collision_mask;
+#[cfg(feature = "mc2")]
 pub mod combat_tmap;
+#[cfg(feature = "mc2")]
 pub mod day_indexed_frame;
+#[cfg(feature = "mc2")]
 pub mod dynamic_lighting;
+#[cfg(feature = "mc2")]
 pub mod economy_tmap;
+#[cfg(feature = "mc2")]
 pub mod enhanced_presentation;
+#[cfg(feature = "mc2")]
 pub mod firefly_tmap;
+#[cfg(feature = "mc2")]
 pub mod frozen_actor_tmap;
 pub mod game_definition;
 pub mod game_packages;
 pub mod game_runtime;
 pub use sim_session as game_session;
 mod debug_cheats;
+#[cfg(feature = "mc2")]
 pub mod goat;
+#[cfg(not(feature = "mc2"))]
+pub use native_world::creatures::goat;
+#[cfg(feature = "mc2")]
 pub mod goat_draw_admission;
+#[cfg(feature = "mc2")]
 pub mod goat_map_chain;
 pub mod goat_sprite_raster;
+#[cfg(feature = "mc2")]
 pub mod goat_tmap;
 mod ground_creature_motion;
 pub mod house;
+#[cfg(feature = "mc2")]
 pub mod hd_sprite_pack;
+#[cfg(feature = "mc2")]
 pub mod indexed_overlay;
 pub mod indexed_postprocess;
 pub mod mc2_terrain;
+#[cfg(feature = "mc2")]
 pub mod level1_mission;
+#[cfg(feature = "mc2")]
 pub mod level1_parity;
 pub use sim_definition::level_definition;
+#[cfg(feature = "mc2")]
 pub mod mission_content;
 /// Compatibility facade for the exact mode-26 terrain raster contract.
 pub mod mode26_raster {
@@ -52,10 +75,9 @@ pub mod mode26_raster {
         rasterize_mode26_triangle_from_atlas_into_framebuffer,
         rasterize_mode26_triangle_into_framebuffer,
     };
-    pub(crate) use sim_terrain_raster::mode26_raster::{
-        rasterize_mode26_triangle_from_tile_atlas_into_framebuffer,
-        visit_mode26_triangle_from_tile_atlas_into_framebuffer,
-    };
+    #[cfg(feature = "mc2")]
+    pub(crate) use sim_terrain_raster::mode26_raster::rasterize_mode26_triangle_from_tile_atlas_into_framebuffer;
+    pub(crate) use sim_terrain_raster::mode26_raster::visit_mode26_triangle_from_tile_atlas_into_framebuffer;
 }
 /// Compatibility facade for the exact mode-5 terrain raster contract.
 pub mod mode5_raster {
@@ -70,24 +92,41 @@ pub mod mode5_raster {
     };
 }
 pub mod music;
+#[cfg(feature = "mc2")]
 pub mod native_world;
+#[cfg(not(feature = "mc2"))]
+#[path = "native_world/shared.rs"]
+pub mod native_world;
+#[cfg(feature = "mc2")]
 pub mod presentation;
+#[cfg(not(feature = "mc2"))]
+pub mod presentation {
+    pub mod cave_terrain;
+}
+#[cfg(feature = "mc2")]
 pub mod presentation_frame;
 pub use sim_input::{PlayerCommand, flight as flight_input, recording};
+#[cfg(feature = "mc2")]
 pub mod regression_state;
 pub mod render_camera;
 pub mod renderable_map_chain;
+#[cfg(feature = "mc2")]
 pub mod source_sprite_tmap;
+#[cfg(feature = "mc2")]
 pub(crate) mod source_animation;
 pub mod spell_activation;
 pub mod spells;
+#[cfg(feature = "mc2")]
 mod ss2_tmap;
+#[cfg(feature = "mc2")]
 pub mod static_world_tmap;
 pub mod terrain_frame;
 pub mod terrain_grid;
 pub mod terrain_presentation;
 pub mod terrain_reflection;
+#[cfg(feature = "mc2")]
 pub mod villager;
+#[cfg(feature = "mc2")]
 pub mod voxel_world;
 pub mod world;
 pub use sim_voxel::{voxel_collapse, voxel_damage, voxel_snapshot, voxel_state, voxel_structure};

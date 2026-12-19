@@ -39,7 +39,7 @@ CarpetEngine is a deterministic Rust engine for making flying-carpet games.
 Build original worlds, simulate their rules once, and play through the SDL2
 desktop or browser client.
 
-[Developer preview](https://github.com/odcpw/carpetengine/releases/tag/v0.1.6) ·
+[Developer preview](https://github.com/odcpw/carpetengine/releases/tag/v0.1.7) ·
 [OpenCarpet2](https://github.com/odcpw/opencarpet2) ·
 [Play the browser demo](https://opencarpet2.fly/play/)
 

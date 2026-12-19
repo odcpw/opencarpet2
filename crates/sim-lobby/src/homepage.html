@@ -1161,6 +1161,31 @@ async function preloadCampaign(sid) {
   } catch { /* Normal navigation loads the same build if preloading fails. */ }
 }
 
+// Start the same player each wizard will use in flight. It can prepare the
+// renderer here, but only the launch reply can assign a slot and start input.
+async function prepareRoomDisplay(current, sid) {
+  if (!sid || navigator.connection?.saveData) return;
+  if (!$('look-living').checked) return preloadCampaign(sid);
+  const status = await fetch('/original-api/status' + sessionQuery(sid));
+  if (!status.ok) return;
+  const { room_preview, visual_pack } = await status.json();
+  if (ws !== current || room?.state !== 'lobby' || !$('look-living').checked) return;
+  if (!room_preview) return preloadCampaign(sid);
+  const previous = $('prepared-flight');
+  if (previous?.dataset.sid === sid) return;
+  previous?.remove();
+  const frame = document.createElement('iframe');
+  frame.id = 'prepared-flight';
+  frame.dataset.sid = sid;
+  frame.dataset.preview = room_preview;
+  frame.dataset.visualPack = String(visual_pack);
+  frame.hidden = true;
+  frame.allow = 'autoplay';
+  frame.allowFullscreen = true;
+  frame.src = '/mc2/' + sessionQuery(sid);
+  $('game-view').append(frame);
+}
+
 function demoSession() {
   let nonce = sessionStorage.getItem('demo-session');
   if (!nonce || !/^[a-f0-9]{32}$/.test(nonce)) {
@@ -1191,12 +1216,18 @@ function enterGame(url, status, activity, keepPresence = true) {
     return;
   }
   setPresence(status, activity);
-  const frame = document.createElement('iframe');
+  $('flight-frame')?.remove();
+  const prepared = $('prepared-flight');
+  // Preserve an in-flight module download too. The player checks flightUrl
+  // before subscribing to enter-flight, so either side can finish first.
+  const reuse = prepared?.dataset.preview && prepared.dataset.sid === target.searchParams.get('sid') &&
+    target.searchParams.has('coop') && target.searchParams.get('visual') === 'tribute';
+  if (!reuse) prepared?.remove();
+  const frame = reuse ? prepared : document.createElement('iframe');
   frame.id = 'flight-frame';
   frame.title = activity;
   frame.allowFullscreen = true;
   frame.allow = 'autoplay';
-  frame.src = target.href;
   frame.addEventListener('load', () => {
     try {
       if (frame.contentWindow.location.pathname === '/') {
@@ -1206,13 +1237,21 @@ function enterGame(url, status, activity, keepPresence = true) {
     } catch { /* An external navigation can still use the hub's return button. */ }
     frame.focus();
   });
-  $('flight-frame')?.remove();
   $('flight-activity').textContent = activity;
-  $('game-view').append(frame);
+  if (!reuse) {
+    frame.src = target.href;
+    $('game-view').append(frame);
+  }
   $('game-view').classList.remove('hidden');
   document.body.classList.add('in-flight');
   for (const element of document.querySelectorAll('header, main, footer')) element.inert = true;
   $('return-hub').focus();
+  if (reuse) {
+    frame.hidden = false;
+    frame.dataset.flightUrl = target.href;
+    frame.dispatchEvent(new Event('enter-flight'));
+    frame.focus();
+  }
 }
 
 function returnToHub() {
@@ -1645,7 +1684,7 @@ function join(code, name, retry = 0) {
       // Overlap native startup with sending the invite and choosing visuals.
       // The launch request still acquires the current room generation.
       if (room.state === 'lobby' && isMc2Room(room) && health.mc2_pool?.enabled &&
-          warmingRoom !== current && roster.some(p => p.slot === slot && p.host)) {
+          warmingRoom !== current) {
         warmingRoom = current;
         const status = $('launch-info');
         status.dataset.loading = 'true';
@@ -1656,7 +1695,11 @@ function join(code, name, retry = 0) {
           status.textContent = message;
         };
         campaignSession({kind: 'coop', room: code}).then(
-          sid => { void preloadCampaign(sid); finish('Game loaded. Launch when everyone is ready.'); },
+          sid => {
+            if (ws !== current || room?.state !== 'lobby') return;
+            void prepareRoomDisplay(current, sid).catch(() => preloadCampaign(sid));
+            finish(roster.some(p => p.slot === slot && p.host) ? 'Launch when everyone is ready.' : 'Waiting for the host to launch.');
+          },
           () => finish('Game will retry loading when you launch.')
         );
       }
@@ -1773,6 +1816,7 @@ function join(code, name, retry = 0) {
         if (ws === current && room?.state === 'lobby') join(code, name, retry + 1);
       }, 350 * 2 ** retry);
     } else {
+      $('prepared-flight')?.remove();
       error.textContent = 'Connection closed. Leave and rejoin to reconnect.';
       if (!room) toast('Could not connect. Check your invite and try again.');
     }
@@ -1944,6 +1988,7 @@ $('copy').onclick = () => copyRoomText(new URL('/?room=' + room.code, health.pub
 $('code').onclick = () => copyRoomText(room.code, 'Room code');
 
 $('leave').onclick = () => {
+  $('prepared-flight')?.remove();
   setPresence('in_lobby', 'In Lobby');
   ws?.close();
   ws = null;

@@ -285,6 +285,22 @@ class FrameInfo(c.Structure):
                 ("reserved", c.c_uint32 * 4)]
 
 
+def installed_environment(packages, workspace=None):
+    """Use Rust's per-mission preflight for complete installed environments."""
+    if workspace is not None or not packages:
+        return False
+    for package in packages:
+        root = package.get("owner_cache_path")
+        if (not root or root != package.get("presentation_cache_path")
+                or package.get("authored_workspace_path") is not None):
+            return False
+        # Older development caches can have separate or missing sound banks.
+        # Only the installer combines all these components in one directory.
+        if not os.environ.get("MC2_STANDALONE") and not (Path(root) / "audio/descriptor.json").is_file():
+            return False
+    return True
+
+
 class Native:
     """All methods, including construction and destruction, run on one owner thread."""
     def __init__(self, library: Path, packages: list[dict], profile_path=None, start_at_title=False, expected_game_id=None, authored_game_workspace_path=None):
@@ -299,10 +315,7 @@ class Native:
         self.observation_buffer = (c.c_ubyte * (2 * 1024 * 1024))()
         request = {"request_contract": "carpet-flight-installed-package-set-bootstrap/v1",
                    "packages": packages}
-        self.installed_environment = bool(
-            os.environ.get("MC2_STANDALONE") and packages and not authored_game_workspace_path
-            and all(p.get("owner_cache_path") and p.get("owner_cache_path") == p.get("presentation_cache_path")
-                    and not p.get("authored_workspace_path") for p in packages))
+        self.installed_environment = installed_environment(packages, authored_game_workspace_path)
         if self.installed_environment:
             request["defer_environment"] = True
         if authored_game_workspace_path is not None:
@@ -1067,6 +1080,59 @@ class PingAim:
         return target
 
 
+def room_resource(hint, packages, arenas, demo):
+    """Best guess for static artwork. Never select a simulation or a seat here."""
+    if not hint or not re.fullmatch(r"[0-9]{1,3}/[1-4]", hint):
+        return None
+    number, seats = map(int, hint.split("/"))
+    if 1 <= number <= min(len(packages), 5 if demo else 25):
+        return packages[number - 1]
+    for info, resources in arenas.values():
+        if number == info["source_index"]:
+            return resources.get(seats)
+    return None
+
+
+def flight_artwork(resource, help_cache, hud_cache):
+    from original_world_assets import OriginalWorldAssets
+    hud = OriginalAssets.from_package(resource, help_cache=help_cache, hud_cache=hud_cache)
+    world = OriginalWorldAssets.from_package(resource, hud_cache=hud_cache)
+    return resource, hud, world
+
+
+class RoomArtwork:
+    """One speculative, immutable HUD and landscape per room."""
+    def __init__(self, resource, help_cache, hud_cache):
+        self.resource = resource
+        self.token = secrets.token_hex(12)
+        reader = ThreadPoolExecutor(max_workers=1)
+        self.art = reader.submit(flight_artwork, resource, help_cache, hud_cache)
+        reader.shutdown(wait=False)
+
+    def matches(self, resource, hud, world):
+        if self.resource is not resource or not self.art.done() or self.art.exception():
+            return False
+        _, loaded_hud, loaded_world = self.art.result()
+        return loaded_hud is hud and loaded_world is world
+
+
+def display_assets(bridge, token, *, landscape):
+    # Keep the pair together across the lobby-to-flight handoff. Never wait
+    # for file I/O with the simulation lock held or serve another revision.
+    with bridge.lock:
+        preview = bridge.preview
+        if not token or token == bridge.world_token:
+            assets = getattr(bridge, "world_assets", None) if landscape else bridge.assets
+            return assets, bridge.asset_revision
+    if preview and token == preview.token:
+        try:
+            _, hud, world = preview.art.result(timeout=10)
+            return (world if landscape else hud), token
+        except Exception:
+            pass  # The active session can still retry the normal read.
+    return None, None
+
+
 def active_package(packages, native, *, pending=False):
     """Resolve the guarded native destination, never a client-supplied path."""
     presentation = (native.lib.mc_game_runtime_loading_presentation_json_v1 if pending
@@ -1218,6 +1284,8 @@ class Bridge:
         self.slot_sequences = {}
         self.slot_last = {}
         self.ready = False; self.error = None; self.running = False; self.paused = False
+        self.preview = None
+        self.world_token = None
         self.next_sequence = 0; self.last_reply = None; self.last_request = None
         self.last_contact = time.monotonic(); self.stop = threading.Event()
         self.assets = None
@@ -1253,6 +1321,8 @@ class Bridge:
                     "music_error": self.music_error, "settings": self.settings,
                     "can_play_intro": self.can_play_intro,
                     "coop": dict(self.coop) if self.coop else None,
+                    "room_preview": self.preview.token if self.preview else None,
+                    "world_token": self.world_token,
                     "multiplayer_maps": [row for row, _ in self.multiplayer_maps.values()],
                     "ai": dict(self.ai, ping=self.ping),
                     "save_slots": self.slots.list_slots() if self.slots else []}
@@ -1317,6 +1387,9 @@ class Bridge:
             campaign_native = native
             self.multiplayer_maps = discover_multiplayer_maps(
                 self.packages, native.multiplayer_level_info, installed=native.installed_environment)
+            resource = room_resource(os.getenv("MC2_ROOM_PREVIEW"), self.packages, self.multiplayer_maps, self.mc2_demo)
+            if resource is not None:
+                self.preview = RoomArtwork(resource, self.help_cache, self.hud_cache)
             active_resources = self.packages
             music_clock = CampaignMusicClock(native)
             gameplay_audio = GameplayJournal(native)
@@ -1448,9 +1521,13 @@ class Bridge:
                     self.pub_cond.notify_all()
 
             def read_flight_assets(resource):
-                from original_world_assets import OriginalWorldAssets
-                hud = OriginalAssets.from_package(resource, help_cache=self.help_cache, hud_cache=self.hud_cache)
-                return resource, hud, OriginalWorldAssets.from_package(resource, hud_cache=self.hud_cache)
+                preview = self.preview
+                if preview and preview.resource is resource:
+                    try:
+                        return preview.art.result()
+                    except Exception:
+                        pass  # Retry the normal guarded read at launch.
+                return flight_artwork(resource, self.help_cache, self.hud_cache)
 
             def open_campaign_flight():
                 # Only file reads and presentation decoding can leave the owner
@@ -1462,6 +1539,24 @@ class Bridge:
                     native.bind_language(native.handle)
                     native.identity_value = native.identity()
                     return assets.result()
+
+            def open_arena(resource, level_id, total_slots, ff_mode):
+                # The roster determines the exact package. Decode its presentation
+                # while Rust opens and validates it on the simulation owner thread.
+                with ThreadPoolExecutor(max_workers=1) as reader:
+                    assets = reader.submit(read_flight_assets, resource) if self.renderer == "geometry" else None
+                    selected = Native(self.library, [resource], self.profile_path)
+                    try:
+                        if selected.identity_value["active_runtime_flow"]["bound_level_id"] != level_id:
+                            raise ValueError("network package has a different native level identity")
+                        selected.language_cache = campaign_native.language_cache
+                        selected.bind_language(selected.handle)
+                        selected.identity_value = selected.identity()
+                        slots = selected.configure_coop(total_slots, ff_mode) if total_slots > 1 else None
+                        return selected, slots, assets.result() if assets else None
+                    except BaseException:
+                        selected.close()
+                        raise
 
             def bind_package(prepared=None):
                 nonlocal package, world, modern, voxels, menu_state, epoch, draw_boundary, draw_ready, draw_wait_started, deadline
@@ -1524,6 +1619,9 @@ class Bridge:
                     self.music_error = music_error
                     self.speech_segments = {}
                     self.world_assets = new_world_assets
+                    preview = self.preview
+                    self.world_token = preview.token if preview and preview.matches(current, assets, new_world_assets) else None
+                    self.preview = None
                     self.level_id = native.identity_value["active_runtime_flow"]["bound_level_id"]
                     self.asset_revision += 1
                     self.ping = None
@@ -1941,18 +2039,7 @@ class Bridge:
                             selected = None
                             selected_slots = None
                             if network_map is not None:
-                                selected = Native(self.library, [resource], self.profile_path)
-                                try:
-                                    if selected.identity_value["active_runtime_flow"]["bound_level_id"] != level_id:
-                                        raise ValueError("network package has a different native level identity")
-                                    selected.language_cache = campaign_native.language_cache
-                                    selected.bind_language(selected.handle)
-                                    selected.identity_value = selected.identity()
-                                    if total_slots > 1:
-                                        selected_slots = selected.configure_coop(total_slots, ff_mode)
-                                except BaseException:
-                                    selected.close()
-                                    raise
+                                selected, selected_slots, prepared = open_arena(resource, level_id, total_slots, ff_mode)
                             try:
                                 if native is not campaign_native:
                                     native.close()
@@ -1979,7 +2066,6 @@ class Bridge:
                                 raise
                             if selected is not None:
                                 use_runtime(selected, [resource])
-                                prepared = None
                             else:
                                 native.open_campaign_map()
                                 native.debug_command({"operation": "execute", "line": "unlock_all"})
@@ -2979,8 +3065,8 @@ class Handler(BaseHTTPRequestHandler):
             except (KeyError, ValueError, IndexError, OSError) as exc:
                 return self.send_json(503, {'error': str(exc)})
         if target.path in ("/original-api/assets/manifest", "/original-api/assets/blob"):
-            with bridge.lock:
-                assets, revision = bridge.assets, bridge.asset_revision
+            token = parse_qs(target.query).get("preview", [None])[0]
+            assets, revision = display_assets(bridge, token, landscape=False)
             if not assets: return self.send_json(503, {"error": "loading"})
             if target.path.endswith("/manifest"):
                 return self.send_compressible(("hud-manifest", revision),
@@ -3024,8 +3110,8 @@ class Handler(BaseHTTPRequestHandler):
             except (KeyError, ValueError, IndexError):
                 return self.send_json(400, {'error': 'invalid objective speech request'})
         if target.path in ("/original-api/world-assets/manifest", "/original-api/world-assets/blob"):
-            with bridge.lock:
-                assets, revision = getattr(bridge, "world_assets", None), bridge.asset_revision
+            token = parse_qs(target.query).get("preview", [None])[0]
+            assets, revision = display_assets(bridge, token, landscape=True)
             if not assets: return self.send_json(503, {"error": "world assets unavailable"})
             base_only = parse_qs(target.query).get("frames") == ["base"]
             manifest, blob = assets.base_frames if base_only else (assets.manifest, assets.blob)

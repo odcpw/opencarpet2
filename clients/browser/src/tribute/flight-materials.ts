@@ -3,11 +3,12 @@
 // connection saturated by the world download.
 import MaterialWorker from './flight-materials.worker?worker&inline';
 import type { BiomeId } from './atmosphere';
+import type { landscapePixels } from './surface-field';
 import type { buildingPixels } from './building-materials';
 
 export interface FlightMaterials {
   buildings?: ReturnType<typeof buildingPixels>;
-  landscape?: Uint8Array;
+  landscape?: ReturnType<typeof landscapePixels>;
   clouds?: Uint8Array;
 }
 

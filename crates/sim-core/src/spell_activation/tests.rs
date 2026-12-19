@@ -1,5 +1,6 @@
 use super::*;
 
+#[cfg(feature = "mc2")]
 #[test]
 fn spell_menu_titles_match_owner_table_and_level_init_substitutions() {
     let path = std::env::var_os("MC_SPELLS_DAT").map_or_else(

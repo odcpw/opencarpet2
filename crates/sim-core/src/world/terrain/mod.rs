@@ -1,5 +1,6 @@
 //! Terrain behavior over the session's authoritative geometry planes.
 
+#[cfg(feature = "mc2")]
 pub(crate) mod cave_corridors;
 pub(crate) mod cave_features;
 pub(crate) mod disasters;

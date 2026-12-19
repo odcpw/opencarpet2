@@ -30,8 +30,18 @@ mod transaction;
 #[cfg(test)]
 mod authored_world_tests;
 
+#[cfg(feature = "mc2")]
 #[doc(hidden)]
 pub mod adapter;
+
+#[must_use]
+pub fn definition_error(
+    code: DefinitionErrorCode,
+    path_or_id: impl Into<String>,
+    message: impl Into<String>,
+) -> DefinitionError {
+    DefinitionError::new(code, path_or_id, message)
+}
 pub mod game_manifest;
 pub mod visual_pack;
 pub use visual_pack::{VisualPack, VisualBanks, BankDescriptor, VisualFile, IndexedLayer, VISUAL_PACK_SCHEMA};

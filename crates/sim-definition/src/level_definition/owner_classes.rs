@@ -10,7 +10,9 @@ use crate::{
     authored_world::{AuthoredBeeProperties, AuthoredGoatProperties},
 };
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
+#[cfg(feature = "mc2")]
+use std::collections::BTreeSet;
 
 /// The effective Bee class and the fields the author explicitly set. Captured
 /// instances retain their values for fields the class leaves unspecified.
@@ -50,7 +52,8 @@ impl GameDefinition {
     pub(crate) fn supports_owner_creature_class(&self, kind: CreatureKind) -> bool {
         // The validated original adapter owns the compiled constructors even
         // when a particular retail mission has no placements of that family.
-        if self.package_id() == "mc2.campaign"
+        if cfg!(feature = "mc2")
+            && self.package_id() == "mc2.campaign"
             && self.authored_world_edits().is_none()
             && self.provenance().kind == PackageProvenanceKind::OwnerDerived
             && self.level_definition().is_some()
@@ -119,6 +122,7 @@ impl LevelDefinition {
         self.owner_creature_classes()?.assigned(id)?.ground_properties()
     }
 
+    #[cfg(feature = "mc2")]
     pub(crate) fn with_owner_creature_operations(
         &self,
         operations: &[DefinitionOperation],

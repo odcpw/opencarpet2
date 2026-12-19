@@ -6,6 +6,10 @@ license.workspace = true
 publish.workspace = true
 rust-version.workspace = true
 
+[features]
+default = ["mc2"]
+mc2 = []
+
 [lints]
 workspace = true
 

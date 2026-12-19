@@ -366,7 +366,7 @@ pub(crate) mod mc2 {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mc2"))]
 mod tests {
     use super::{
         ActivationObservations, ActivationRule, ActivationSound, PlayerTransition,

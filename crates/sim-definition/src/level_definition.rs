@@ -2013,7 +2013,7 @@ impl LevelDefinition {
                     let health = row.creature_health.ok_or_else(|| {
                         format!("authored entity {} lacks health", row.id.as_str())
                     })?;
-                    crate::adapter::creature_entity_definition(
+                    placements::creature_entity_definition(
                         row.id.clone(),
                         kind,
                         row.default_position,
@@ -2024,10 +2024,10 @@ impl LevelDefinition {
                     )
                 }
                 LevelEntityKind::Scenery(SceneryKind::Stone) | LevelEntityKind::SpellPickup(SpellKind::Fireball) =>
-                    crate::adapter::entity_definition_with_position_access(row.id.clone(), row.kind, row.default_position, None, LevelEntityPositionAccess::SessionReset),
+                    placements::entity_definition_with_position_access(row.id.clone(), row.kind, row.default_position, None, LevelEntityPositionAccess::SessionReset),
                 LevelEntityKind::Switch(SwitchKind::AreaEntryTrigger) => {
                     let overlap = row.switch_overlap.ok_or_else(|| format!("authored switch {} lacks extent", row.id.as_str()))?;
-                    crate::adapter::area_entry_trigger_entity_definition(row.id.clone(), row.default_position, None, LevelEntityPositionAccess::SessionReset, overlap.default_overlap_extent_tiles, LevelEntityParameterAccess::SessionReset)
+                    placements::area_entry_trigger_entity_definition(row.id.clone(), row.default_position, None, LevelEntityPositionAccess::SessionReset, overlap.default_overlap_extent_tiles, LevelEntityParameterAccess::SessionReset)
                 }
                 LevelEntityKind::Building(BuildingKind::House) => {
                     let config = row.house_construction.ok_or_else(|| format!("authored House {} lacks construction properties", row.id.as_str()))?;
@@ -2035,7 +2035,7 @@ impl LevelDefinition {
                 }
                 LevelEntityKind::Item(ItemKind::ManaSphere) => {
                     let sphere = row.mana_sphere.ok_or_else(|| format!("authored entity {} lacks mana", row.id.as_str()))?;
-                    crate::adapter::entity_definition_with_position_access(row.id.clone(), row.kind, row.default_position, None, LevelEntityPositionAccess::SessionReset).with_mana_sphere(sphere)
+                    placements::entity_definition_with_position_access(row.id.clone(), row.kind, row.default_position, None, LevelEntityPositionAccess::SessionReset).with_mana_sphere(sphere)
                 }
                 _ => return Err(format!("authored entity {} has unsupported class", row.id.as_str())),
             };
@@ -2112,7 +2112,16 @@ impl LevelDefinition {
         self.spell_powers.verify()?;
         self.wizard_classes.verify()?;
         self.verify_owner_classes()?;
+        #[cfg(feature = "mc2")]
         self.verify_hosted_placement_rows(base)?;
+        #[cfg(not(feature = "mc2"))]
+        if !self.hosted_placements.is_empty()
+            || !base.hosted_placements.is_empty()
+            || !self.hosted_source_templates.is_empty()
+            || !base.hosted_source_templates.is_empty()
+        {
+            return Err("imported placements require campaign support".into());
+        }
         if let Some(terrain) = &self.hosted_terrain {
             terrain.verify().map_err(|error| error.to_string())?;
         }

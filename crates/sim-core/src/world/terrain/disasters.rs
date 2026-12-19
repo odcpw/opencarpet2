@@ -9,11 +9,17 @@ use crate::{
     renderable_map_chain::search::source_search_offsets,
 };
 
+#[cfg(feature = "mc2")]
 pub(crate) mod mc2;
+#[cfg(feature = "mc2")]
 pub(crate) mod paths;
+#[cfg(feature = "mc2")]
 pub(crate) mod ribbon;
+#[cfg(feature = "mc2")]
 pub(crate) mod travelling;
+#[cfg(feature = "mc2")]
 pub(crate) mod tremor;
+#[cfg(feature = "mc2")]
 pub(crate) mod volcano;
 
 /// Immutable lowering-ring rules. An authored or spell producer supplies its
@@ -164,7 +170,7 @@ pub(crate) fn deform_band(
     stopped
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mc2"))]
 mod tests {
     use super::*;
     use crate::{

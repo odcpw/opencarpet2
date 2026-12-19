@@ -2211,3 +2211,67 @@ fn paid_fireball_publishes_typed_semantic_audio() {
     assert_eq!(command.asset, *asset);
     assert_eq!(command.event_sequence, event.sequence);
 }
+
+/// The same recorded inputs must reach the same states with either engine build.
+/// games/salt-meadow/check_engine.py compares both traces, including intermediate ticks.
+#[test]
+fn salt_meadow_engine_trace() {
+    use crate::game_runtime::CampaignMenuCommand;
+    use sim_session::GameCommand;
+
+    let fixture = Fixture::new();
+    let games = AuthoredRuntimePackageResolver::load(
+        ["salt_meadow", "cloudwell"].map(|name| fixture.0.join("packages").join(name)),
+    )
+    .unwrap();
+    let mut live = GameRuntime::<AuthoredMission>::title(1).unwrap();
+    let g = guard(&live);
+    games.new_game(&mut live, g).unwrap();
+    let g = guard(&live);
+    games.open_pending(&mut live, g, 1).unwrap();
+
+    let input: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../games/salt-meadow/smoke-input.json"
+    ))
+    .unwrap();
+    let mut hashes = Vec::new();
+    for step in input["steps"].as_array().unwrap() {
+        if let Some(id) = step["start_mission"].as_str() {
+            for command in [
+                CampaignMenuCommand::DismissResults,
+                CampaignMenuCommand::SelectMission {
+                    level_id: SemanticLevelId::parse(id).unwrap(),
+                },
+                CampaignMenuCommand::StartMission,
+            ] {
+                let g = guard(&live);
+                games.campaign_menu_command(&mut live, g, command).unwrap();
+            }
+            let g = guard(&live);
+            games.open_pending(&mut live, g, 2).unwrap();
+        }
+        let command: GameCommand = serde_json::from_value(step["command"].clone()).unwrap();
+        let session = live.session_mut().unwrap();
+        for _ in 0..step["repeat"].as_u64().unwrap_or(1) {
+            let packet = session.backend().player_command(&command).unwrap();
+            session.step(session.identity().guard(), packet).unwrap();
+            hashes.push(session.backend().state_hash());
+        }
+        let snapshot = serde_json::to_value(session.snapshot()).unwrap();
+        for check in step["expect"].as_array().unwrap() {
+            let pointer = check["pointer"].as_str().unwrap();
+            assert_eq!(
+                snapshot.pointer(pointer),
+                Some(&check["equals"]),
+                "{pointer}"
+            );
+        }
+        if step["accept_completion"] == true {
+            let sg = session.identity().guard();
+            let g = guard(&live);
+            games.accept_transition(&mut live, g, sg).unwrap();
+        }
+    }
+    assert!(!hashes.is_empty());
+    println!("salt-meadow-trace {hashes:?}");
+}

@@ -1,5 +1,6 @@
 use super::*;
 
+#[cfg(feature = "mc2")]
 fn production_audio_tag_count(sources: &[&str], site: MissionAudioSite) -> usize {
     let test_module_marker = "\n#[cfg(test)]\nmod tests {";
     let variant = format!("MissionAudioSite::{site:?}");
@@ -36,6 +37,7 @@ fn production_audio_tag_count(sources: &[&str], site: MissionAudioSite) -> usize
         .sum()
 }
 
+#[cfg(feature = "mc2")]
 #[test]
 fn mission_audio_census_is_unique_complete_and_compiler_bound() {
     use std::collections::BTreeSet;
@@ -71,6 +73,7 @@ fn mission_audio_census_is_unique_complete_and_compiler_bound() {
         include_str!("native_world/creatures/goat.rs"),
         include_str!("native_world/creatures/archer.rs"),
         include_str!("native_world/creatures/dragon.rs"),
+        include_str!("native_world/creatures/dragon/campaign_bindings.rs"),
         include_str!("campaign/simulation/area_effects.rs"),
         include_str!("campaign/simulation/audio.rs"),
         include_str!("campaign/simulation/boss.rs"),

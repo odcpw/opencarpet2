@@ -4569,6 +4569,15 @@ fn apply_world_edits(
     if definition.authored_world_edits().is_some() {
         crate::authored_world::apply_authored_batch(definition, operations, revision)
     } else {
-        crate::adapter::hosted_edits::apply(definition, operations, revision)
+        #[cfg(feature = "mc2")]
+        {
+            crate::adapter::hosted_edits::apply(definition, operations, revision)
+        }
+        #[cfg(not(feature = "mc2"))]
+        Err(crate::DefinitionError::new(
+            crate::DefinitionErrorCode::CapabilityUnavailable,
+            "world.edits",
+            "imported world edits require campaign support",
+        ))
     }
 }

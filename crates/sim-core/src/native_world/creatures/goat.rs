@@ -10,10 +10,11 @@ use crate::{
     turn_toward, wrapping_i16,
 };
 
+#[cfg(feature = "mc2")]
 pub(crate) mod runtime;
 #[cfg(test)]
 mod class_defaults_tests;
-#[cfg(test)]
+#[cfg(all(test, feature = "mc2"))]
 mod runtime_tests;
 mod stage;
 
@@ -2505,6 +2506,6 @@ fn read_u32(bytes: &[u8], offset: usize) -> u32 {
     )
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mc2"))]
 #[path = "goat/tests.rs"]
 mod tests;

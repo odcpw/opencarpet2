@@ -4,10 +4,12 @@
 //! live in `sim-definition`. The owner-data loader remains here because it
 //! consumes the live MC2 world adapter.
 
+#[cfg(feature = "mc2")]
 mod mc2_owned;
 mod runtime;
 
 pub use sim_definition::authored_world::AuthoredWorldPackage;
+#[cfg(feature = "mc2")]
 pub use mc2_owned::{Mc2OwnedInputs, load_mc2_owned};
 pub use sim_definition::{game_discovery, game_manifest};
 pub use runtime::{

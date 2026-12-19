@@ -2205,6 +2205,7 @@ fn completion_receipt_sha256(
         .collect()
 }
 
+#[cfg(feature = "mc2")]
 impl GameRuntime<crate::campaign::backend::Mc2CampaignBackend> {
     #[cfg(test)]
     pub(crate) fn check_retry_after_lethal_encounter(
@@ -2605,7 +2606,7 @@ impl GameRuntime<crate::campaign::backend::Mc2CampaignBackend> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mc2"))]
 mod tests {
     use super::*;
 
@@ -5187,7 +5188,6 @@ mod tests {
         assert_eq!(std::fs::read(replay_path).unwrap(), replay);
     }
 
-
     #[test]
     #[ignore = "requires an opt-in earned Level 2 pre-plague production replay"]
     fn runtime_earned_payahandra_combat_previews_remain_replay_neutral() {
@@ -5221,7 +5221,6 @@ mod tests {
         }
         assert_eq!(std::fs::read(replay_path).unwrap(), replay);
     }
-
 
     #[test]
     fn runtime_carries_real_level_one_castle_through_level_two_into_level_three_progression() {

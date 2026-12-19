@@ -144,14 +144,17 @@ export function landscapePixels(biome: BiomeId, includeGround: boolean) {
   }
   repeat(0,data);
   packed.set(mineralLayers(),area*4);
-  packed.set(cave ? outcrop(true).material : shingleField(),3*area*4);
-  packed.set(cave ? caveFloor() : outcrop().material,4*area*4);
+  const rock = outcrop(cave);
+  packed.set(cave ? rock.material : shingleField(),3*area*4);
+  packed.set(cave ? caveFloor() : rock.material,4*area*4);
   if(caustics) repeat(5,seaCurvature());
-  return packed;
+  // The near mesh samples the same mineral layer as the shader. Reuse
+  // its bytes and transfer the height field alongside the packed array.
+  return {packed, relief: {stone: packed.subarray(area*4, 2*area*4), strata: rock.relief}};
 }
 
-export function landscapeField(biome: BiomeId, ground?: RealmGround, prepared?: Uint8Array): THREE.DataArrayTexture {
-  const packed = prepared ?? landscapePixels(biome, !!ground);
+export function landscapeField(biome: BiomeId, ground?: RealmGround, prepared?: ReturnType<typeof landscapePixels>): THREE.DataArrayTexture {
+  const {packed} = prepared ?? landscapePixels(biome, !!ground);
   const area = MATERIAL_SIZE * MATERIAL_SIZE;
   const layers = packed.length / (area * 4);
   // The last daylight layer depends on the real terrain of this mission.

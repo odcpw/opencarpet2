@@ -491,7 +491,26 @@ fn acquire_session(
             &json!({"ok":true,"sid":"default","reused":true,"active":1,"max":1}),
         );
     };
-    match pool.acquire(&request, &shared.stop) {
+    // A room can preview only the installed map chosen at creation. The
+    // final roster (and therefore the PvP package) can still change.
+    let preview = match &request {
+        SessionRequest::Coop { room, .. } => shared
+            .rooms
+            .lock()
+            .expect("rooms lock")
+            .info(&room.trim().to_ascii_uppercase())
+            .and_then(|info| {
+                let map = info
+                    .map
+                    .trim()
+                    .trim_start_matches("Mission ")
+                    .parse::<u8>()
+                    .ok()?;
+                Some((map, info.max_players))
+            }),
+        _ => None,
+    };
+    match pool.acquire(&request, &shared.stop, preview) {
         Ok((sid, reused, active)) => {
             record_session(shared, &request, player);
             let body = json!({"ok":true,"sid":sid,"reused":reused,"active":active,"max":shared.config.mc2_pool.max});

@@ -1,13 +1,16 @@
 //! Original 10/73 ground visual left when a summoned creature expires.
+#[cfg(feature = "mc2")]
 use crate::native_world::{
     EntityAuthority, EntitySnapshot, EntitySpecialRelation, ParticleParameter, SessionTerrain,
 };
+#[cfg(feature = "mc2")]
 use crate::{
     FlightWorld, Position, campaign::source_arena::SourceArena,
     renderable_map_chain::RenderableMapSeed,
 };
 
 /// sub_51A00 constructs model 73 at action 80 (sub_3A630), not action 73.
+#[cfg(feature = "mc2")]
 pub(crate) fn spawn_visual(
     arena: &mut SourceArena,
     world: &mut SessionTerrain,
@@ -119,3 +122,6 @@ pub(crate) fn step_visual(source: &mut EntitySnapshot) -> Result<(), String> {
     }
     Ok(())
 }
+
+#[cfg(not(feature = "mc2"))]
+use crate::{Position, native_world::{EntityAuthority, EntitySnapshot, EntitySpecialRelation}};

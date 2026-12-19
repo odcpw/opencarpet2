@@ -6,17 +6,40 @@ import shutil
 import socket
 import sys
 import tempfile
+from threading import Lock
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from original_bridge import Native, Server, active_package, discover_multiplayer_maps
+from original_bridge import Native, RoomArtwork, Server, active_package, discover_multiplayer_maps, display_assets
 from original_music import CampaignMusicClock
 from authored_bridge import resolve_manifest
 
 
 class HostedLaunch(unittest.TestCase):
+    def test_only_the_bound_hud_and_world_survive_launch(self):
+        resource, hud, world = object(), object(), object()
+        with patch("original_bridge.flight_artwork", return_value=(resource, hud, world)) as read:
+            preview = RoomArtwork(resource, None, None)
+            bridge = SimpleNamespace(lock=Lock(), preview=preview, world_token=None,
+                                     assets=None, world_assets=None, asset_revision=0)
+            for scenery, expected in [(True, world), (False, hud)]:
+                self.assertEqual(display_assets(bridge, preview.token, landscape=scenery), (expected, preview.token))
+                self.assertIsNone(display_assets(bridge, None, landscape=scenery)[0])
+            read.assert_called_once_with(resource, None, None)
+            self.assertTrue(preview.matches(resource, hud, world))
+            self.assertFalse(preview.matches({}, hud, world))
+            self.assertFalse(preview.matches(resource, object(), world))
+            self.assertFalse(preview.matches(resource, hud, object()))
+
+            # A download already in progress can finish against this same binding.
+            bridge.preview, bridge.world_token, bridge.asset_revision = None, preview.token, 1
+            bridge.assets, bridge.world_assets = hud, world
+            for scenery, expected in [(True, world), (False, hud)]:
+                self.assertEqual(display_assets(bridge, preview.token, landscape=scenery), (expected, 1))
+                self.assertIsNone(display_assets(bridge, "stale", landscape=scenery)[0])
+
     def test_four_browsers_can_queue_their_first_asset_requests(self):
         # Hold the accept loop still to make a simultaneous connection burst
         # deterministic. Use the same connect deadline as the Rust proxy.

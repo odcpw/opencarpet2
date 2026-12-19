@@ -303,15 +303,16 @@ export class OriginalHud {
   }
 
   abilityNotificationText(): string | null { return this.abilityVisible ? this.abilityText : null; }
-  static async load(base = '/original-api', local?: Map<string, ArrayBuffer>): Promise<OriginalHud> {
+  static async load(base = '/original-api', local?: Map<string, ArrayBuffer>, preview?: string): Promise<OriginalHud> {
     if (local) {
       const manifest = local.get('render/assets/manifest'), blob = local.get('render/assets/blob');
       if (!manifest || !blob) throw new Error('Incomplete local HUD');
       return new OriginalHud(new Uint8Array(blob), JSON.parse(new TextDecoder().decode(manifest)));
     }
+    const query = preview ? '?preview=' + encodeURIComponent(preview) : '';
     const [manifestResponse, blobResponse] = await Promise.all([
-      fetch(`${base}/assets/manifest`, { signal: AbortSignal.timeout(15000) }),
-      fetch(`${base}/assets/blob`, { signal: AbortSignal.timeout(15000) }),
+      fetch(`${base}/assets/manifest${query}`, { signal: AbortSignal.timeout(15000) }),
+      fetch(`${base}/assets/blob${query}`, { signal: AbortSignal.timeout(15000) }),
     ]);
     if (!manifestResponse.ok || !blobResponse.ok) throw new Error('Original owner HUD assets unavailable');
     return new OriginalHud(new Uint8Array(await blobResponse.arrayBuffer()), await manifestResponse.json() as Manifest);

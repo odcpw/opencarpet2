@@ -26,9 +26,11 @@ function amplitude(x:number,z:number,p:TerrainPlanes) {
   return Math.min(1,Math.max(0,(rise-3)/17)) * Math.min(1,(center-1)*.22);
 }
 
+export interface RockRelief { stone: Uint8Array; strata: Int8Array }
+
 // Preserve the published triangle diagonal and UV gradients. Only nearby
 // cells with a genuine change of grade need a finer relief mesh.
-export function cragGeometry(source:THREE.BufferGeometry,cx:number,cz:number,p:TerrainPlanes,volcanic=false) {
+export function cragGeometry(source:THREE.BufferGeometry,cx:number,cz:number,p:TerrainPlanes,volcanic=false,relief?:RockRelief) {
   const pos=source.getAttribute('position'), normal=source.getAttribute('normal');
   const tile=source.getAttribute('tileUv'), map=source.getAttribute('mapUv');
   const strengths=new Float32Array(17*17);
@@ -44,7 +46,7 @@ export function cragGeometry(source:THREE.BufferGeometry,cx:number,cz:number,p:T
   const tiles=new Float32Array(n*2), field=new Float32Array(n*2);
   const offset=new Float32Array(n);
   const index=new Uint16Array(pos.count+faces*3*(SUB*SUB-1));
-  const stone=mineralLayers(), strata=outcrop(volcanic).relief, mask=MATERIAL_SIZE-1;
+  const stone=relief?.stone ?? mineralLayers(), strata=relief?.strata ?? outcrop(volcanic).relief, mask=MATERIAL_SIZE-1;
   let vertex=0,k=0;
   for(let i=0;i<pos.count;i+=3) {
     const sub=fine(i)?SUB:1;

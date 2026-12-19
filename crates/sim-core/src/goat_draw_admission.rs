@@ -17,8 +17,7 @@ use crate::{
     terrain_presentation::TERRAIN_RENDER_CUTOFF_SQUARED,
 };
 
-pub const GOAT_ORIENTATION_SELECTOR_OFFSETS: [u8; 16] =
-    [0, 0, 0, 1, 1, 1, 2, 2, 2, 2, 2, 1, 1, 1, 0, 0];
+pub use crate::goat_sprite_raster::GOAT_ORIENTATION_SELECTOR_OFFSETS;
 pub const MAP_TILE_COUNT: usize = 256 * 256;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

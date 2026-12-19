@@ -7,7 +7,7 @@ import { realmGround, realmGroundGlsl } from './realm-ground';
 import { pastureGlsl } from './living-habitat';
 import { bedrockGlsl, openTerrain } from './living-bedrock';
 import { ScorchGrid, scorchGridGlsl } from './living-scorch';
-import { cragGeometry, reliefGlsl } from './living-relief';
+import { cragGeometry, reliefGlsl, type RockRelief } from './living-relief';
 import { cloudProjection } from './cloud-volume';
 import { shoreLightGlsl } from './shore-light';
 import * as THREE from 'three';
@@ -122,6 +122,7 @@ export class TributeTerrain {
   readonly material: THREE.ShaderMaterial;
   private seamsEnabled = true;
   private readonly cave: boolean;
+  private readonly rockRelief?: RockRelief;
 
   setStudyParameter(name: TributeStudyParameter, value: number): void {
     if (name === 'seams') {
@@ -138,6 +139,9 @@ export class TributeTerrain {
   }
 
   private openMaterial?: THREE.ShaderMaterial;
+  get groundMaterials(): THREE.ShaderMaterial[] {
+    return this.openMaterial ? [this.material, this.openMaterial] : [this.material];
+  }
   private readonly chunks: TerrainChunk[] = [];
   private readonly sourceTerrain: WorldAssetManifest['terrain'];
   private readonly cellData = new Uint8Array(SIDE * SIDE * 2);
@@ -167,6 +171,7 @@ export class TributeTerrain {
     this.sourceTerrain = manifest.terrain;
     if (smooth) this.normals = new Float32Array(SIDE * SIDE * 3);
     this.cave = initial.isCave;
+    this.rockRelief = assets.prepared?.landscape?.relief;
     const query = new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search);
     const study = tributeStudyParameters(query);
     this.shadeTexture.minFilter = this.shadeTexture.magFilter = THREE.NearestFilter;
@@ -1649,7 +1654,7 @@ export class TributeTerrain {
         // At the switching distance the closest corner is already beyond
         // the fade. Cache a small extra ring so turns don't churn buffers.
         if(relief && near && !chunk.reliefReady && this.lastPlanes) {
-          chunk.nearGeometry=cragGeometry(chunk.farGeometry,chunk.cx,chunk.cz,this.lastPlanes,this.cave);
+          chunk.nearGeometry=cragGeometry(chunk.farGeometry,chunk.cx,chunk.cz,this.lastPlanes,this.cave,this.rockRelief);
           chunk.reliefReady=true;
           chunk.near=undefined;
         } else if(relief && distance>138 && chunk.reliefReady) {

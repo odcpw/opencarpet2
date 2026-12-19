@@ -144,6 +144,26 @@ for the SDL desktop, CLI and browser bridge. The two-mission example in
 `games/salt-meadow/` includes its original art, sound generator and
 recorded input. Run its README commands from the repository root.
 
+### Building the simulation without the imported campaign
+
+For an authored game, depend on `sim-core` with `default-features = false`.
+The default `mc2` feature selects the campaign scheduler, source bindings,
+imported placements and mission catalog. The native, web and multiplayer
+players keep this default. Cargo combines features across a workspace build,
+so select the individual package when checking the independent runtime.
+
+```sh
+cargo check --locked -p sim-core --lib --no-default-features
+python3 games/salt-meadow/check_engine.py
+```
+
+The second command copies the locked workspace sources to a temporary
+directory under `target/`, omits the campaign and definition adapters, then
+replays both scripted missions. It compares each state hash with a full
+build and checks the expected snapshots. Shared terrain formats, flight
+tables and serializable compatibility fields remain part of the engine.
+Use the normal build for importing original game files.
+
 A Goat placement can override `perception_radius` and `decision_cadence`
 through `set_goat_properties`. Radius is measured in world units (256 per
 tile) and accepts 1–65,535. Cadence is measured in source visits and accepts

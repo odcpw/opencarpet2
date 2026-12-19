@@ -1008,7 +1008,7 @@ fn hash_submissions(plan: &ClassicHdTerrainSubmissionPlan) -> u64 {
     byte_hash(&bytes)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mc2"))]
 mod tests {
     use super::*;
     use crate::{

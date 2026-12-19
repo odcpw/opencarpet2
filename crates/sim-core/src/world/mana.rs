@@ -1,5 +1,6 @@
 //! Mana sphere and carrier state, collision, and free motion.
 
+#[cfg(feature = "mc2")]
 use crate::campaign::source_record::SourceSlot;
 use crate::{FlightWorld, Position};
 
@@ -9,7 +10,7 @@ pub const MANA_SPHERE_ACTION: u8 = 41;
 /// Initial mana written by CreateManaSphere512_50080 before any producer override.
 pub(crate) const MANA_SPHERE_CONSTRUCTOR_MANA: i32 = 512;
 /// Source byte 1 bit 0x20: suppress merges and fade the live sphere.
-pub(crate) use crate::campaign::source_record::SOURCE_FADING_FLAG as MANA_SPHERE_TARGET_SUPPRESSION_BIT;
+pub(crate) use crate::world::SOURCE_FADING_FLAG as MANA_SPHERE_TARGET_SUPPRESSION_BIT;
 pub const MANA_SPHERE_INITIAL_VERTICAL_VELOCITY: i16 = 128;
 pub const MANA_SPHERE_INITIAL_SPEED: i16 = 32;
 pub const MANA_SPHERE_MAX_XY_VELOCITY: i16 = 64;
@@ -192,7 +193,7 @@ impl ManaSphere {
                 self.control_flags &= !0x0100_0000;
             }
             0 => {
-                self.control_flags |= crate::campaign::source_record::SOURCE_DISABLED_FLAG;
+                self.control_flags |= crate::world::SOURCE_DISABLED_FLAG;
                 return true;
             }
             _ => {}
@@ -244,6 +245,7 @@ impl ManaSphere {
         }
     }
 
+    #[cfg(feature = "mc2")]
     pub(crate) fn apply_source_particle_color(
         &mut self,
         player_entity_index: u16,

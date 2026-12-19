@@ -4,6 +4,7 @@
 //! This owner mutates its one authoritative Bee row and returns explicit writes
 //! for other domains. It never borrows the session or economy.
 
+#[cfg(feature = "mc2")]
 pub(crate) mod mc2;
 
 use crate::combat::actors::{DamageHit, consume_damage, inherit_linked_life};
@@ -1570,5 +1571,5 @@ pub(crate) fn proximity_prepass(source: &mut BeeCreatureRuntime, player: Positio
     None
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mc2"))]
 mod tests;

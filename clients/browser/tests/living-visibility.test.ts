@@ -10,6 +10,7 @@ const { sourceChunkData } = await import('../src/tribute/voxel-terrain.ts');
 const { openTerrain } = await import('../src/tribute/living-bedrock.ts');
 const { LivingAir } = await import('../src/tribute/living-air.ts');
 const { cragGeometry, RELIEF_BATCH_TRIANGLES } = await import('../src/tribute/living-relief.ts');
+const { landscapePixels } = await import('../src/tribute/surface-field.ts');
 hook.deregister();
 
 test('light camera caches static surfaces, tracks edits and restores materials on failure', () => {
@@ -113,6 +114,18 @@ test('cliff refinement preserves shared edges, map cells, flat ground and archit
     const wrapped=cragGeometry(mesh,x,z,p);
     assert.deepEqual(wrapped.getAttribute('crag').array,bed.getAttribute('crag').array);
     wrapped.dispose();
+  }
+  for (const biome of ['day', 'night', 'cave'] as const) {
+    const volcanic = biome === 'cave';
+    const original = cragGeometry(mesh,0,0,p,volcanic);
+    // A worker owns its own module caches, so transfer a separate copy.
+    const baked = structuredClone(landscapePixels(biome, true));
+    const received = structuredClone(baked, {transfer: [baked.packed.buffer, baked.relief.strata.buffer]});
+    assert.equal(received.relief.stone.buffer, received.packed.buffer);
+    const prepared = cragGeometry(mesh,0,0,p,volcanic,received.relief);
+    assert.deepEqual(prepared.getAttribute('crag').array, original.getAttribute('crag').array);
+    original.dispose();
+    prepared.dispose();
   }
   bed.dispose();
   p.types[0]=23;

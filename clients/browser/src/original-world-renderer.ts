@@ -1042,6 +1042,7 @@ export class OriginalWorldRenderer {
   renderNow(): boolean {
     return this.renderFrame(performance.now(), true);
   }
+  private firstFlight = true;
   private renderFrame(now: number, force: boolean): boolean {
     this.resize();
     if (!this.frame || !this.sourceCamera || (!force && !this.playing && !this.dirty)) return false;
@@ -1209,6 +1210,10 @@ export class OriginalWorldRenderer {
     this.tmapDrawGate.publish(this.frame, this.sourceCamera.yaw, drawnTmaps, this.onTmapDraw);
     this.draws = this.renderer.info.render.calls; this.triangles = this.renderer.info.render.triangles;
     if (force) return true;
+    if (this.firstFlight && this.playing) {
+      this.firstFlight = false;
+      requestAnimationFrame(() => performance.mark('first-flight-paint'));
+    }
     this.framesDrawn++;
     if (this.playing && this.lastDraw) { this.frameTimes.push(now - this.lastDraw); if (this.frameTimes.length > 1800) this.frameTimes.shift(); }
     this.lastDraw = this.playing ? now : 0;

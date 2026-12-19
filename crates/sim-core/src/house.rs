@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 use sim_definition::authored_house::AuthoredHouseFootprint;
-use crate::campaign::source_record::SOURCE_DISABLED_FLAG;
+use crate::world::SOURCE_DISABLED_FLAG;
 
 use crate::{
     FlightWorld, Position, native_world::EntitySnapshot,
@@ -1053,6 +1053,7 @@ impl HouseFamily {
 
     /// Use the live House carrier for fields it owns, retaining the source
     /// row's heading and movement parameters supplied by the caller.
+    #[cfg(feature = "mc2")]
     pub(crate) fn wind_actor(
         &self,
         slot: u16,
@@ -1073,6 +1074,7 @@ impl HouseFamily {
 
     /// Commit fields owned by the House; the caller publishes the source row
     /// and updates map membership for the same motion.
+    #[cfg(feature = "mc2")]
     pub(crate) fn apply_wind_motion(
         &mut self,
         slot: u16,
@@ -1092,6 +1094,7 @@ impl HouseFamily {
     }
 
     /// Wind's retirement clears flags even on models excluded from movement.
+    #[cfg(feature = "mc2")]
     pub(crate) fn clear_wind_flags(&mut self, slot: u16) -> bool {
         let Some(house) = self
             .houses
@@ -1558,7 +1561,7 @@ fn read_u32(bytes: &[u8], offset: usize) -> u32 {
     u32::from_le_bytes(bytes[offset..offset + 4].try_into().expect("fixed span"))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mc2"))]
 mod tests {
     use std::path::PathBuf;
 

@@ -5,6 +5,7 @@ use crate::native_world::*;
 /// One live source-list row eligible for Fireball target acquisition. The
 /// caller supplies rows in remc2 list order: class 3 first, then class-5
 /// model buckets 0..28 excluding model 22.
+#[cfg(feature = "mc2")]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct FireballGuidanceTarget {
     pub source_slot: u16,
@@ -16,6 +17,7 @@ pub(crate) struct FireballGuidanceTarget {
     pub top_position: Position,
 }
 
+#[cfg(feature = "mc2")]
 impl FireballGuidanceTarget {
     /// sub_67CB0 preserves birth identity when Alliance changes allegiance.
     pub(crate) fn can_be_acquired_by(self, owner: u16) -> bool {
@@ -37,6 +39,7 @@ pub(crate) struct FireballCollisionTarget {
     pub half_height: i16,
 }
 
+#[cfg(feature = "mc2")]
 impl WorldObjectState {
     /// Rebuild the source target-list view consumed by `sub_67CB0`: live
     /// class-3 rows first, followed by class-5 model buckets in numeric model

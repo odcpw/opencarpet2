@@ -577,7 +577,7 @@ pub(super) fn validate_selected(
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mc2"))]
 mod tests {
     use super::*;
     use crate::campaign::backend::{

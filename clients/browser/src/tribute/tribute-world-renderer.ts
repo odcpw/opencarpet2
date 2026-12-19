@@ -51,6 +51,9 @@ import { tributeStudyParameters, type TributeStudyParameter } from './source-mat
 
 const UNIT = 64;
 
+export type FlightArtLoader = (world: WorldAssetManifest, blob: Uint8Array, maxTextureSize: number,
+  onTerrain?: (tiles: NonNullable<LivingWorldArt['terrainPbr']>) => void) => Promise<LivingWorldArt | undefined>;
+
 type LivingWorldArt = Pick<ArtPack, 'terrainPbr' | 'spriteAlbedo'>;
 
 export interface TributeStateSnapshot {
@@ -184,13 +187,13 @@ export class TributeWorldRenderer {
 
   static async load(
     canvas: HTMLCanvasElement, apiBase = '/original-api', voxel = false, tracker?: AssetProgressTracker,
-    loadArt?: (world: WorldAssetManifest, blob: Uint8Array, maxTextureSize: number,
-      onTerrain?: (tiles: NonNullable<LivingWorldArt['terrainPbr']>) => void) => Promise<LivingWorldArt | undefined>,
-    localBlob?: ArrayBuffer, localManifest?: ArrayBuffer,
+    loadArt?: FlightArtLoader,
+    localBlob?: ArrayBuffer, localManifest?: ArrayBuffer, preview?: string,
   ): Promise<TributeWorldRenderer> {
     tracker?.setStage('Downloading mission terrain…');
+    const query = preview ? '?frames=base&preview=' + encodeURIComponent(preview) : '?frames=base';
     const materials = (localManifest ? Promise.resolve(new Response(localManifest))
-      : fetch(`${apiBase}/world-assets/manifest?frames=base`, { signal: AbortSignal.timeout(15000) }))
+      : fetch(`${apiBase}/world-assets/manifest${query}`, { signal: AbortSignal.timeout(15000) }))
       .then(async response => {
         if (!response.ok) throw new Error(`Failed to load world-assets manifest (${response.status})`);
         const manifest = await response.json() as WorldAssetManifest;
@@ -199,7 +202,7 @@ export class TributeWorldRenderer {
         return { manifest, prepared };
       });
     const assets = Promise.all([
-      materials, localBlob ? new Uint8Array(localBlob) : fetchBytesTracked(`${apiBase}/world-assets/blob?frames=base`, AbortSignal.timeout(60000), tracker),
+      materials, localBlob ? new Uint8Array(localBlob) : fetchBytesTracked(`${apiBase}/world-assets/blob${query}`, AbortSignal.timeout(60000), tracker),
     ]);
     const context = canvas.getContext('webgl2', { alpha: false, antialias: false, powerPreference: voxel ? 'default' : 'high-performance' });
     const [{ manifest, prepared }, blob] = await assets;
@@ -208,6 +211,7 @@ export class TributeWorldRenderer {
     const art = !loadArt ? undefined : voxel ? await loadArt(manifest, blob, size) : { terrainPbr: flightTiles(manifest, blob) };
     tracker?.setStage('Preparing terrain and atmosphere…');
     const flight = new TributeWorldRenderer(canvas, context, manifest, blob, voxel, art, prepared);
+    if (preview && !voxel) flight.prepareRoomPrograms();
     if (loadArt && !voxel) {
       flight.loadDetail = async () => {
         const pack = await loadArt(manifest, blob, size, tiles => {
@@ -683,6 +687,24 @@ export class TributeWorldRenderer {
     this.dirty = true;
   }
 
+  // Start linking the programs that would otherwise block the first shared
+  // frame. Use the flight target so Three can reuse the same program keys.
+  private prepareRoomPrograms(): void {
+    this.resize(true);
+    const target = this.renderer.getRenderTarget();
+    try {
+      if (this.worldTarget) {
+        this.renderer.setRenderTarget(this.worldTarget);
+        this.preparePrograms();
+        this.renderer.compile(this.scene, this.camera);
+      }
+      this.renderer.setRenderTarget(null);
+      this.renderer.compile(this.hudScene, this.hudCamera);
+    } finally {
+      this.renderer.setRenderTarget(target);
+    }
+  }
+
   private programsPrepared = false;
 
   // On open water neither the structural terrain nor a translucent effect
@@ -692,7 +714,7 @@ export class TributeWorldRenderer {
     // Three keys programs by the presence of position and normal attributes,
     // even for custom shaders. A bare buffer would compile the wrong pair.
     const geometry = new THREE.PlaneGeometry(1, 1);
-    const ground = new THREE.Mesh(geometry, this.terrain.material);
+    const ground = new THREE.Mesh(geometry, this.terrain.groundMaterials);
     const effects = this.sprites.effectProgram(geometry);
     ground.add(effects);
     try {
@@ -751,6 +773,7 @@ export class TributeWorldRenderer {
     return this.renderFrame(performance.now(), true);
   }
 
+  private firstFlight = true;
   private renderFrame(now: number, force: boolean): boolean {
     if (this.graphicsLost) return false;
     this.resize();
@@ -853,6 +876,10 @@ export class TributeWorldRenderer {
     this.renderer.render(this.hudScene, this.hudCamera);
     if (force) return true;
 
+    if (this.firstFlight && this.playing) {
+      this.firstFlight = false;
+      requestAnimationFrame(() => performance.mark('first-flight-paint'));
+    }
     this.lastDraw = now;
     this.drawCount++;
     // Leave bandwidth to the initial state, HUD and controls until flight.

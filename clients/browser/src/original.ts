@@ -18,7 +18,7 @@ import { AssetProgressTracker, loadVisualPack, type AssetProgressSnapshot } from
 import { OriginalWorldRenderer } from './original-world-renderer';
 import { ModernWorldRenderer } from './modern-world-renderer';
 import type { VoxelProjection } from './original-voxels';
-import { TributeWorldRenderer } from './tribute/tribute-world-renderer';
+import { type FlightArtLoader, TributeWorldRenderer } from './tribute/tribute-world-renderer';
 import { decodeModernFrame } from './modern-runtime';
 import { OriginalMediaPlayer, type MediaReply, type MediaAudioSettings } from './original-media';
 import { OriginalCampaignArt, type CampaignAtlasState } from './original-campaign-art';
@@ -33,6 +33,28 @@ import { FlightInput } from './flight-input';
 import { GamepadPoller, gamepadMenu } from './gamepad';
 import { NativeFrontend, type NativeFrontendReply } from './native-frontend';
 import { SmartPingController, pingOrders, type PingContext, type PingInput, type PingTarget, type SmartPing, type SquadOrder } from './smart-ping';
+
+// The room can build a scene from immutable artwork before the match.
+// Input, streaming and slot assignment all wait for the host's launch.
+const roomFrame = window.frameElement as HTMLIFrameElement | null;
+let roomScene: {
+  token: string;
+  scene: Promise<TributeWorldRenderer | undefined>;
+  hud: Promise<OriginalHud | undefined>;
+} | undefined;
+if (roomFrame?.dataset.preview && location.pathname === '/mc2/') {
+  const token = roomFrame.dataset.preview;
+  const scene = TributeWorldRenderer.load(document.querySelector<HTMLCanvasElement>('#original')!,
+    '/original-api', false, undefined, roomFrame.dataset.visualPack === 'true' ? flightArt() : undefined,
+    undefined, undefined, token).catch(() => undefined);
+  const hud = OriginalHud.load('/original-api', undefined, token).catch(() => undefined);
+  roomScene = {token, scene, hud};
+  // A slow module download can finish after the parent assigned this slot.
+  if (!roomFrame.dataset.flightUrl)
+    await new Promise<void>(resolve => roomFrame.addEventListener('enter-flight', () => resolve(), { once: true }));
+  window.history.replaceState(null, '', roomFrame.dataset.flightUrl!);
+  for (const key of ['preview', 'flightUrl', 'visualPack']) delete roomFrame.dataset[key];
+}
 
 const recentFeedbackErrors = installFeedbackErrorCapture();
 const API = '/original-api';
@@ -708,8 +730,10 @@ function assignHoveredSpell(hand: 'left' | 'right'): void {
 function pollGamepad(): void {
   requestAnimationFrame(pollGamepad);
   gamepad.poll(flightMouse);
-  if (!gamepad.held('lt')) padCasts.release(0);
-  if (!gamepad.held('rt')) padCasts.release(2);
+  // Reconcile both hands before flushing. A simultaneous press on the
+  // other trigger belongs to this same poll, including after a disconnect.
+  const triggers = (gamepad.held('lt') ? 1 : 0) | (gamepad.held('rt') ? 2 : 0);
+  if (padCasts.reconcile(triggers)) queueMicrotask(() => requestInputFlush(true));
   if (gamepad.consolePressed) { quakeConsole.toggle(); return; }
   const now = performance.now();
   if (!canSmartPing() || (smartPing.isHeld('gamepad') && !gamepad.connected())) smartPing.cancel();
@@ -1016,6 +1040,7 @@ function updateCoopPill(coop: CoopInfo | null | undefined, visible: boolean): vo
 interface BridgeStatus {
   tmap_receipt_sequence?: boolean;
   visual_pack?: boolean;
+  world_token?: string;
   legacy_repaint?: boolean;
   ai?: { mod: { name: string; version: string; policies: { path: string; role: string }[] } | null;
     tier: string; wingmen: number; ping: SmartPing | null };
@@ -2795,7 +2820,7 @@ window.addEventListener('keyup', event => {
   if (spellControlHeld && !modifiers.spells) releaseSpellKey();
 });
 window.addEventListener('blur', () => { clearMenuKeys(); clearInput(); if (playing && !isCoop) void control('pause'); });
-window.addEventListener('pagehide', () => { objectiveSpeech.stop(); campaignMusic.stop(); gameplayAudio.stop(); leavingPage = true; connected = false; playing = false; clearInput(); });
+window.addEventListener('pagehide', () => { objectiveSpeech.stop(); campaignMusic.stop(); gameplayAudio.stop(); leavingPage = true; connected = false; playing = false; clearInput(); stream?.close(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) { clearMenuKeys(); mapMouseChord.clear(); clearInput(); if (playing && !leavingPage && !isCoop) void control('pause'); } });
 element('touch-map').addEventListener('click', () => void control('map'));
 element('touch-hand').addEventListener('click', () => { touchHand = touchHand === 'left' ? 'right' : 'left'; element('touch-hand').textContent = touchHand === 'left' ? 'Left hand' : 'Right hand'; });
@@ -2847,6 +2872,19 @@ async function changeCampaignLook(mode: VisualPreset): Promise<void> {
   } finally { controlsPending--; busy = controlsPending > 0; }
 }
 
+function flightArt(voxel = false, tracker?: AssetProgressTracker): FlightArtLoader {
+  return async (manifest, blob, size, onTerrain) => {
+    try {
+      return await loadVisualPack(manifest, blob, size, voxel ? tracker : undefined, {
+        livingWorld: true, onTerrain, sourceBillboards: !voxel && manifest.map_type === 2,
+      });
+    } catch (error) {
+      console.warn('Using source terrain because the Living World art pack could not load.', error);
+      return undefined;
+    }
+  };
+}
+
 async function prepareFlightDisplay(
   status: BridgeStatus, selectedArt: typeof artMode, nightSpire: boolean, tracker: AssetProgressTracker, local?: Map<string, ArrayBuffer>,
 ): Promise<void> {
@@ -2855,22 +2893,25 @@ async function prepareFlightDisplay(
   const base = staticCampaign ? demoRoot + '/' + atlas : API;
   if (status.renderer === 'geometry') {
     document.body.dataset.renderer = 'geometry';
+    // The slot is assigned and the match is live. Receive its first snapshot
+    // while the local renderer finishes preparing the selected world.
+    const sharedStream = hasCoopSlot && !modernRequested && !localRuntime && typeof DecompressionStream !== 'undefined'
+      ? openFlightStream() : undefined;
     if (modernRequested) {
       message.textContent = `Loading the ${currentLevelName} models and environment…`;
       display = await ModernWorldRenderer.load(canvas, API);
     } else if (tributeRequested || voxelRequested) {
       message.textContent = `Loading ${currentLevelName} atmosphere and terrain…`;
-      display = await TributeWorldRenderer.load(canvas, staticCampaign ? base + '/base' : API, voxelRequested, tracker, !staticCampaign && status.visual_pack === false ? undefined : async (manifest, blob, maxTextureSize, onTerrain) => {
-        if (staticCampaign) return undefined;
-        try {
-          return await loadVisualPack(manifest, blob, maxTextureSize, voxelRequested ? tracker : undefined, {
-            livingWorld: true, onTerrain, sourceBillboards: !voxelRequested && manifest.map_type === 2,
-          });
-        } catch (error) {
-          console.warn('Using source terrain because the Living World art pack could not load.', error);
-          return undefined;
-        }
-      }, local?.get('render/base/world-assets/blob'), local?.get('render/base/world-assets/manifest'));
+      const ready = roomScene;
+      roomScene = undefined;
+      let scene = await ready?.scene;
+      if (scene && (ready?.token !== status.world_token || voxelRequested)) {
+        scene.dispose();
+        scene = undefined;
+      }
+      display = scene ?? await TributeWorldRenderer.load(canvas, staticCampaign ? base + '/base' : API, voxelRequested, tracker,
+        staticCampaign ? async () => undefined : status.visual_pack === false ? undefined :
+        flightArt(voxelRequested, tracker), local?.get('render/base/world-assets/blob'), local?.get('render/base/world-assets/manifest'));
       const flight = display;
       let interrupted = false;
       flight.onGraphicsLoss = lost => {
@@ -2921,8 +2962,7 @@ async function prepareFlightDisplay(
     display.setResolutionScale(scaleMode === 'auto' ? 'auto' : Number(scaleMode));
     if (display instanceof OriginalWorldRenderer || display instanceof TributeWorldRenderer) {
       if (!localRuntime && typeof DecompressionStream !== 'undefined') {
-        await openFlightStream();
-        window.addEventListener('pagehide', () => stream?.close(), { once: true });
+        await (sharedStream ?? openFlightStream());
       }
       display.onTmapDraw = draw => {
         if (!connected || leavingPage || (hasCoopSlot && coopSlot !== 0)) return;
@@ -2982,9 +3022,11 @@ async function enterGameplay(status: BridgeStatus, resume = true, resumeAfterSwa
   const local = preparedArt?.mission === number ? preparedArt.files
     : owner && number > 5 ? entries(await missionChanges(owner, number)) : undefined;
   preparedArt = undefined;
+  const readyHud = roomScene && roomScene.token === status.world_token ? roomScene.hud : undefined;
   const [, loadedHud] = await Promise.all([
     prepareFlightDisplay(status, selectedArt, nightSpire, tracker, local),
-    OriginalHud.load(staticCampaign ? demoRoot + '/' + number : API, local),
+    readyHud ? readyHud.then(prepared => prepared ?? OriginalHud.load(API))
+      : OriginalHud.load(staticCampaign ? demoRoot + '/' + number : API, local),
   ]);
   if (!staticCampaign) showBootLoading(loadTitle, 'Preparing flight…', 96, 'Almost ready…');
   hud = loadedHud;

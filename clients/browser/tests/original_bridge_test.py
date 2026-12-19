@@ -30,6 +30,33 @@ spec.loader.exec_module(bridge_module)
 
 
 class OriginalBridgeTest(unittest.TestCase):
+    def test_room_artwork_only_uses_an_installed_map_and_exact_roster(self):
+        packages = [object() for _ in range(25)]
+        pair, full = object(), object()
+        arenas = {"arena": ({"source_index": 50}, {2: pair, 4: full})}
+        choose = bridge_module.room_resource
+        self.assertIs(choose("5/4", packages, arenas, True), packages[4])
+        self.assertIs(choose("6/4", packages, arenas, False), packages[5])
+        self.assertIs(choose("50/4", packages, arenas, True), full)
+        self.assertIs(choose("50/2", packages, arenas, True), pair)
+        for hint in [None, "", "0/4", "6/4", "50/3", "50/5", "51/4", "1/../3"]:
+            self.assertIsNone(choose(hint, packages, arenas, True))
+
+    def test_installed_environments_use_the_same_preflight_outside_the_launcher(self):
+        m = bridge_module
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(m.os.environ, MC2_STANDALONE=""):
+            root = Path(folder)
+            package = dict(owner_cache_path=folder, presentation_cache_path=folder)
+            self.assertFalse(m.installed_environment([package]))
+            (root / "audio").mkdir()
+            (root / "audio/descriptor.json").touch()
+            self.assertTrue(m.installed_environment([package]))
+            self.assertFalse(m.installed_environment([]))
+            self.assertFalse(m.installed_environment([package], folder))
+            for other in [dict(package, authored_workspace_path=folder),
+                          dict(package, presentation_cache_path=folder + "/custom")]:
+                self.assertFalse(m.installed_environment([package, other]))
+
     def test_full_range_steering_and_assistance_samples(self):
         m = bridge_module
         bits = list(struct.unpack("<II", struct.pack("<ff", -127.0, 126.9)))

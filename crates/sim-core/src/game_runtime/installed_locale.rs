@@ -408,7 +408,7 @@ impl InstalledLanguages {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mc2"))]
 pub(crate) fn test_language_cache() -> PathBuf {
     std::env::var_os("MC_LANGUAGE_CACHE").map_or_else(
         || {
@@ -423,6 +423,6 @@ pub(crate) fn test_language_cache() -> PathBuf {
     )
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mc2"))]
 #[path = "installed_locale_error_tests.rs"]
 mod error_tests;

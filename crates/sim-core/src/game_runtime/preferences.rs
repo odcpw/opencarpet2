@@ -830,6 +830,7 @@ pub enum PreferenceStepError<E> {
     Session(super::GameSessionError<E>),
 }
 
+#[cfg(feature = "mc2")]
 impl super::GameRuntime<crate::campaign::backend::Mc2CampaignBackend> {
     /// Bind the preferences observed at the start of a headless play report.
     /// There is no file-backed profile or language presentation in this run.
@@ -1142,7 +1143,7 @@ impl FlightAssistance {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mc2"))]
 mod tests {
     use super::*;
 
@@ -2259,6 +2260,6 @@ mod tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mc2"))]
 #[path = "preferences_media_tests.rs"]
 mod media_tests;

@@ -4,9 +4,9 @@ use std::fs;
 use std::path::PathBuf;
 use std::str::FromStr;
 
-fn read_campaign_table(name: &str) -> String {
+fn read_table(name: &str) -> String {
     let source = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("src/campaign")
+        .join("src")
         .join(name);
     println!("cargo:rerun-if-changed={}", source.display());
     fs::read_to_string(&source).unwrap_or_else(|error| panic!("read {name}: {error}"))
@@ -44,7 +44,7 @@ pub use fixed_point_tables::{LEGACY_ATAN, LEGACY_SQRT_SEED};
 "#,
     );
 
-    let settings = read_campaign_table("mc2_player_settings.tsv");
+    let settings = read_table("flight/mc2_player_settings.tsv");
     let mut rows = data_rows(&settings);
     for environment in ["outdoor", "cave"] {
         let row = rows.next().expect("missing MC2 player settings row");
@@ -67,7 +67,7 @@ pub use fixed_point_tables::{LEGACY_ATAN, LEGACY_SQRT_SEED};
     }
     assert!(rows.next().is_none(), "extra MC2 player settings rows");
 
-    let spell_map = read_campaign_table("mc2_spell_index_map.tsv");
+    let spell_map = read_table("flight/mc2_spell_index_map.tsv");
     let mut rows = data_rows(&spell_map);
     let spell_families: [u8; 29] = std::array::from_fn(|index| {
         let [ui_index, family] = parse_columns(rows.next().expect("missing MC2 spell index row"));
@@ -81,7 +81,7 @@ pub use fixed_point_tables::{LEGACY_ATAN, LEGACY_SQRT_SEED};
     )
     .unwrap();
 
-    let controls = read_campaign_table("mc2_flight_controls.tsv");
+    let controls = read_table("flight/mc2_flight_controls.tsv");
     let mut rows = data_rows(&controls);
     for control in [
         "speed_step",
@@ -111,8 +111,8 @@ pub use fixed_point_tables::{LEGACY_ATAN, LEGACY_SQRT_SEED};
 // Parse the shared MC2 table once at build time. Selection constants and the
 // runtime flow catalog consume the same generated, indexed representation.
 fn generate_mission_catalog() {
-    let campaign = read_campaign_table("backend/runtime_catalog.tsv");
-    let multiplayer = read_campaign_table("backend/multiplayer_catalog.tsv");
+    let campaign = read_table("campaign/backend/runtime_catalog.tsv");
+    let multiplayer = read_table("campaign/backend/multiplayer_catalog.tsv");
     let mut rows: [Option<(String, u8)>; 60] = std::array::from_fn(|_| None);
     let mut ids = std::collections::BTreeSet::new();
     for line in data_rows(&campaign).chain(data_rows(&multiplayer)) {
@@ -213,7 +213,7 @@ fn generate_mission_catalog() {
 
 /// Read track IDs and their ten pairs of CD-frame offsets and lengths.
 fn generate_speech_tracks() {
-    let input = read_campaign_table("mc2_speech_tracks.tsv");
+    let input = read_table("campaign/mc2_speech_tracks.tsv");
     let mut rows = data_rows(&input);
     let mut generated = String::from("[\n");
     for id in 1..=28 {
@@ -242,7 +242,9 @@ fn valid_mission_segment(segment: &str) -> bool {
 }
 
 fn main() {
-    generate_mission_catalog();
-    generate_speech_tracks();
+    if env::var_os("CARGO_FEATURE_MC2").is_some() {
+        generate_mission_catalog();
+        generate_speech_tracks();
+    }
     generate_gameplay_constants();
 }

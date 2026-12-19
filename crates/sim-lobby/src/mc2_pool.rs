@@ -255,7 +255,12 @@ impl Mc2Pool {
         self.sessions.lock().expect("MC2 pool lock").clear();
     }
 
-    fn spawn(&self, owner_key: SessionKey, sessions: &[Session]) -> io::Result<Session> {
+    fn spawn(
+        &self,
+        owner_key: SessionKey,
+        sessions: &[Session],
+        preview: Option<(u8, u8)>,
+    ) -> io::Result<Session> {
         let port = (self.config.base_port..=self.last_port)
             .find(|port| {
                 !sessions.iter().any(|s| s.port == *port)
@@ -290,6 +295,10 @@ impl Mc2Pool {
                 .iter()
                 .any(|arg| Path::new(arg).ends_with("original_bridge.py"))
         {
+            command.env_remove("MC2_ROOM_PREVIEW");
+            if let Some((map, seats)) = preview {
+                command.env("MC2_ROOM_PREVIEW", format!("{map}/{seats}"));
+            }
             // Keep the write end in Child. Even if the lobby crashes and
             // Session::drop cannot run, EOF tells the bridge to shut down.
             command.env("MC2_SERVER_PIPE", "1").stdin(Stdio::piped());
@@ -336,6 +345,7 @@ impl Mc2Pool {
         &self,
         request: &SessionRequest,
         stopping: &AtomicBool,
+        preview: Option<(u8, u8)>,
     ) -> Result<(String, bool, usize), PoolError> {
         let key = request.key()?;
         let (id, port, reused) = {
@@ -354,7 +364,7 @@ impl Mc2Pool {
                 if sessions.len() >= self.config.max {
                     return Err(PoolError::Full);
                 }
-                let session = self.spawn(key, &sessions).map_err(|err| {
+                let session = self.spawn(key, &sessions, preview).map_err(|err| {
                     eprintln!("Cannot spawn MC2 bridge: {err}");
                     PoolError::Startup
                 })?;

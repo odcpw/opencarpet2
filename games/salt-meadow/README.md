@@ -34,6 +34,13 @@ python3 clients/browser/original_bridge.py --game "$sample/game-manifest.json"
 Open the loopback URL printed by the command. The browser save is stored in
 the manifest's save namespace and can reopen a retained game publication.
 
+## Check the standalone engine
+
+Run `python3 games/salt-meadow/check_engine.py` from the repository root.
+It plays this sample twice from the recorded inputs, once without the
+campaign sources and once with the complete engine. It checks the mission
+results and compares every simulation tick. No game installation is needed.
+
 ## Edit Salt Meadow
 
 Create a local workspace from the same level package the client opens.

@@ -115,6 +115,7 @@ fn cave_even_lower_triangle_uses_the_adjacent_source_roof() {
         crate::FlightProfile::CAVE, &world), crate::MovementResolution::Accept(position));
 }
 
+#[cfg(feature = "mc2")]
 #[test]
 fn owned_level_one_regression_frame_loads_real_original_arrays() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(

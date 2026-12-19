@@ -6,7 +6,9 @@
 
 use crate::{FlightWorld, Position};
 
-pub(crate) use sim_ground_motion::{GroundCreatureMotionConfig, GroundCreatureMoveResult};
+pub(crate) use sim_ground_motion::GroundCreatureMotionConfig;
+#[cfg(feature = "mc2")]
+pub(crate) use sim_ground_motion::GroundCreatureMoveResult;
 
 pub(crate) type GroundCreatureMotion = sim_ground_motion::GroundCreatureMotion<Position>;
 
@@ -126,7 +128,7 @@ pub(crate) fn tile_slope_metric<W: FlightWorld>(world: &W, position: Position) -
     sim_ground_motion::tile_slope_metric(&GroundWorldAdapter(world), position)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mc2"))]
 mod tests {
     use super::*;
     use sim_ground_motion::GroundMotionWorld;

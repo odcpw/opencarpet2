@@ -1,16 +1,24 @@
 //! Structural admissions for user-authored placements hosted by an imported level.
 
 use super::{
-    BuildingKind, CreatureKind, ItemKind, LevelDefinition, LevelEntityDefinition, LevelEntityId,
-    LevelEntityKind, LevelEntityParameterAccess, LevelEntityPositionAccess, ManaSphereDefinition,
-    SceneryKind, SpellKind, TilePosition,
+    BuildingKind, ItemKind, LevelDefinition, LevelEntityDefinition, LevelEntityId, LevelEntityKind,
+    SceneryKind,
 };
-use crate::{DefinitionOperation, GameDefinition, authored_world::EntityClassProperties};
+use crate::{DefinitionOperation, GameDefinition};
+#[cfg(feature = "mc2")]
+use super::{
+    CreatureKind, LevelEntityParameterAccess, LevelEntityPositionAccess, ManaSphereDefinition,
+    SpellKind, TilePosition,
+};
+#[cfg(feature = "mc2")]
+use crate::authored_world::EntityClassProperties;
+#[cfg(feature = "mc2")]
 use std::collections::BTreeSet;
 
 impl GameDefinition {
     pub fn supports_hosted_world_placements(&self) -> bool {
-        self.package_id() == "mc2.campaign"
+        cfg!(feature = "mc2")
+            && self.package_id() == "mc2.campaign"
             && self.authored_world_edits().is_none()
             && self.provenance().kind == crate::PackageProvenanceKind::OwnerDerived
             && self.level_definition().is_some()
@@ -40,7 +48,8 @@ impl GameDefinition {
 
     /// The imported campaign provides ordinary class-15 constructors and pickup visits.
     pub fn supports_hosted_spell_pickups(&self) -> bool {
-        self.package_id() == "mc2.campaign"
+        cfg!(feature = "mc2")
+            && self.package_id() == "mc2.campaign"
             && self.authored_world_edits().is_none()
             && self.provenance().kind == crate::PackageProvenanceKind::OwnerDerived
             && self.level_definition().is_some()
@@ -138,6 +147,7 @@ impl LevelDefinition {
             .filter(|row| !self.is_hosted_placement(row.id()))
     }
 
+    #[cfg(feature = "mc2")]
     pub(super) fn create_hosted_placement(
         &mut self,
         id: &LevelEntityId,
@@ -179,6 +189,7 @@ impl LevelDefinition {
         Ok(())
     }
 
+    #[cfg(feature = "mc2")]
     pub(super) fn remove_hosted_placement(&mut self, id: &LevelEntityId) -> Result<(), String> {
         if !self.hosted_placements.remove(id) {
             return Err(format!(
@@ -191,6 +202,7 @@ impl LevelDefinition {
         Ok(())
     }
 
+    #[cfg(feature = "mc2")]
     pub(super) fn verify_hosted_placement_rows(&self, base: &Self) -> Result<(), String> {
         if self.hosted_placements.is_empty()
             && base.hosted_placements.is_empty()
@@ -314,6 +326,7 @@ impl LevelDefinition {
         Ok(())
     }
 
+    #[cfg(feature = "mc2")]
     fn hosted_world_from_template(
         &self,
         id: &LevelEntityId,
@@ -362,6 +375,7 @@ impl LevelDefinition {
     }
 }
 
+#[cfg(feature = "mc2")]
 fn hosted_world_entity(
     id: LevelEntityId,
     kind: LevelEntityKind,
@@ -417,6 +431,7 @@ fn hosted_world_entity(
     })
 }
 
+#[cfg(feature = "mc2")]
 fn hosted_creature(
     id: LevelEntityId,
     family: CreatureKind,
@@ -434,6 +449,7 @@ fn hosted_creature(
     )
 }
 
+#[cfg(feature = "mc2")]
 fn hosted_spell_pickup(
     id: LevelEntityId,
     spell: SpellKind,

@@ -852,6 +852,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "mc2")]
     #[test]
     fn installed_interlevel_movies_follow_the_source_milestones_and_play_once() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

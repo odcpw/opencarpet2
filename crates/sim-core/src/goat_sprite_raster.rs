@@ -5,9 +5,11 @@
 //! calls used by the world painter: primary, reflected-water, and
 //! terrain-shadow. Unsupported colour-effect branches remain explicit.
 
+pub const GOAT_ORIENTATION_SELECTOR_OFFSETS: [u8; 16] =
+    [0, 0, 0, 1, 1, 1, 2, 2, 2, 2, 2, 1, 1, 1, 0, 0];
+
 use crate::{
     SIN_16_16,
-    goat_draw_admission::GOAT_ORIENTATION_SELECTOR_OFFSETS,
     terrain_presentation::{
         TERRAIN_FOG_END_SQUARED, TERRAIN_FOG_START_SQUARED, TERRAIN_FOG_THICKNESS_SQUARED,
         TERRAIN_RENDER_CUTOFF_SQUARED,
@@ -1271,7 +1273,7 @@ fn rasterize_source_sprite_with_clipping(
     Ok(stats)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mc2"))]
 mod tests {
     use super::*;
 
