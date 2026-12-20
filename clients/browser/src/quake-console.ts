@@ -192,7 +192,7 @@ export class QuakeConsole {
       note.classList.remove('qc-error');
       note.textContent = section === 'console' ? 'Tab completes · ↑ ↓ history · Esc returns to flight'
         : this.hooks.multiplayer ? 'The match continues while this menu is open.'
-        : 'F9 opens a GitHub draft · Esc returns to flight';
+        : 'F9 reports a bug · Esc returns to flight';
     }
     if (section === 'console') this.input.focus();
     else this.root.querySelector<HTMLButtonElement>('button[data-section][aria-pressed=true]')?.focus();

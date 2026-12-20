@@ -14,6 +14,12 @@ sim-ai-policy = { path = "../../crates/sim-ai-policy" }
 sim-capi = { path = "../../crates/sim-capi" }
 sim-core = { path = "../../crates/sim-core" }
 
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+png = "=0.18.1"
+
+[target.'cfg(any(target_os = "linux", windows))'.dependencies]
+arboard = { version = "=3.7.0", features = ["wayland-data-control"] }
+
 [workspace]
 
 [profile.dev]

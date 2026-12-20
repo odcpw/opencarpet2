@@ -130,18 +130,22 @@ Press **F9** in OpenCarpet2 or choose **F10 → Report a bug** in the browser.
 You can also type `bug` or `bug <short description>` in the console. For setup
 and connection problems, use **Report a bug** in the launcher or lobby.
 
-Your browser opens a GitHub draft with your description and basic game details.
-Sign in if needed, add steps to reproduce the problem and check the draft
-before you click **Create**. Issues are public. Keep passwords, invitation
-links, game files and personal details out of your report.
+In the game, check the screenshot preview. It includes the HUD and leaves
+out the console and report panel. If you want to include the image, choose
+**Copy screenshot** (**C** on desktop). Once you see **Copied**, choose
+**Open GitHub issue** (**Enter** on desktop). You can skip the copy step.
+Multiplayer keeps running.
 
-The game stays open. Multiplayer keeps running. If a tab was blocked, choose
-**Open GitHub draft** in the game. Check the preview and choose **Copy screenshot**
-to copy the game frame without the console or report dialog. Paste into the
-issue description with Ctrl+V or ⌘V. GitHub uploads the image when you paste.
-If the browser blocks copying, use **Save screenshot** and attach the PNG.
-If the native desktop
-player cannot open a browser, look for `issue-links.txt` under **Reports**.
+Sign in to GitHub if needed. Paste the screenshot into the issue description
+with Ctrl+V or ⌘V. GitHub uploads the image when you paste. Add steps to
+reproduce the problem and check the draft before you click **Create**.
+Issues are public. Keep passwords, invitation links, game files and personal
+details out of your report.
+
+If copying is blocked, save the PNG and attach it on GitHub. On desktop,
+press **S** to save it under **Reports**. If a tab was blocked, choose
+**Open GitHub issue** in the game. If the native desktop player cannot open
+a browser, look for `issue-links.txt` under **Reports**.
 That folder also holds reports from previous versions.
 
 Use **Verify files** to check the installed campaign. **Reinstall** keeps your

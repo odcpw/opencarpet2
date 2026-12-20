@@ -36,7 +36,7 @@ fn label(value: &str) -> &str {
 }
 
 impl Report {
-    fn draft(&self, visual: &str, message: &str) -> String {
+    pub(super) fn draft(&self, visual: &str, message: &str) -> String {
         let repo = if self.engine_sample {
             "carpetengine"
         } else {
@@ -62,22 +62,29 @@ impl Report {
         // Console input is capped at 256 UTF-8 bytes, even for pasted text.
         url
     }
-
-    pub fn open(&self, visual: &str, message: &str) -> Result<String, String> {
-        let url = self.draft(visual, message);
-        if super::sdl::open_url(&url) {
-            return Ok(
-                "Review the public issue on GitHub. Sign in and click Create to file it.".into(),
-            );
-        }
-        let directory = std::env::var_os("MC2_FEEDBACK_DIR")
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| "private/playtest-feedback".into());
-        save_link(&directory, &url)
-            .map_err(|e| format!("Could not open GitHub or save draft: {e}"))?;
-        Err("Browser unavailable. Open issue-links.txt in Reports to finish on GitHub.".into())
-    }
 }
+
+fn directory() -> std::path::PathBuf {
+    std::env::var_os("MC2_FEEDBACK_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| "private/playtest-feedback".into())
+}
+
+pub(super) fn open(url: &str) -> Result<String, String> {
+    if super::sdl::open_url(url) {
+        return Ok(
+            "Review the public issue on GitHub. Sign in and click Create to file it.".into(),
+        );
+    }
+    save_link(&directory(), url)
+        .map_err(|e| format!("Could not open GitHub or save draft: {e}"))?;
+    Err("Browser unavailable. Open issue-links.txt in Reports to finish on GitHub.".into())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+mod review;
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) use review::Review;
 
 fn save_link(directory: &Path, url: &str) -> std::io::Result<()> {
     use std::io::Write;

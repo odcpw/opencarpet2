@@ -695,7 +695,7 @@ const quakeConsole = new QuakeConsole({
   },
 });
 const reportButton = document.createElement('button');
-reportButton.type = 'button'; reportButton.textContent = 'Report a bug'; reportButton.title = 'Open a draft on GitHub in a new tab (F9)';
+reportButton.type = 'button'; reportButton.textContent = 'Report a bug'; reportButton.title = 'Preview a screenshot and a GitHub draft (F9)';
 reportButton.addEventListener('click', () => openFeedbackModal(feedbackContext(), feedbackOptions));
 (document.querySelector('#quake-console .qc-group-tools') ?? document.querySelector('#quake-console .qc-actions'))?.append(reportButton);
 const recorder = flightMix && reportButton.parentElement

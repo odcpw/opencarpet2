@@ -1,5 +1,7 @@
 //! Local console presentation shared by both SDL game players.
 mod report;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod screenshot;
 use crate::gfx::{FrameBuf, pack_rgba};
 use crate::sdl::{self, Event};
 use sim_ai_policy::{AiModManifest, SquadOrder};
@@ -21,6 +23,10 @@ pub struct QuakeConsole {
     ping_target: Option<(i32, i32)>,
     ping: Option<(SquadOrder, i32, i32)>,
     report: report::Report,
+    #[cfg(not(target_arch = "wasm32"))]
+    review: Option<report::Review>,
+    #[cfg(not(target_arch = "wasm32"))]
+    clipboard: screenshot::Clipboard,
     active_visual: String,
     active_pack_label: String,
 }
@@ -54,11 +60,15 @@ impl QuakeConsole {
             ping_target: None,
             ping: None,
             report: report::Report::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            review: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            clipboard: screenshot::Clipboard::default(),
             active_visual: "classic".into(),
             active_pack_label: "vanilla".into(),
         };
         console.print(Ok(
-            "Type help for commands. Type bug to open a public issue draft on GitHub.".into(),
+            "Type help for commands. Type bug to review a screenshot before opening GitHub.".into(),
         ));
         console
     }
@@ -177,6 +187,17 @@ impl QuakeConsole {
     }
 
     pub fn handle(&mut self, event: &Event, missions: &[(&str, &str)]) -> Option<ConsoleCommand> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(review) = &mut self.review {
+            if let Some(result) = review.handle(event, &mut self.clipboard) {
+                self.review = None;
+                self.open = result.is_err();
+                if let Err(message) = result {
+                    self.print(Err(message));
+                }
+            }
+            return None;
+        }
         if Self::is_toggle(event) {
             if !matches!(event, Event::KeyDown { repeat: true, .. }) {
                 self.open = !self.open;
@@ -286,7 +307,13 @@ impl QuakeConsole {
                 let message = line
                     .split_once(char::is_whitespace)
                     .map_or("", |(_, message)| message.trim());
-                self.print(self.report.open(&self.active_visual, message));
+                let url = self.report.draft(&self.active_visual, message);
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    self.review = Some(report::Review::new(url));
+                }
+                #[cfg(target_arch = "wasm32")]
+                self.print(report::open(&url));
                 return None;
             }
             ["status" | "ai_status"] => {
@@ -344,6 +371,11 @@ impl QuakeConsole {
         *frame = doubled;
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn reporting(&self) -> bool {
+        self.review.is_some()
+    }
+
     pub fn render(&mut self, missions: &[(&str, &str)], frame: &mut FrameBuf) {
         if !self.open {
             return;
@@ -352,6 +384,12 @@ impl QuakeConsole {
         let cream = pack_rgba(237, 227, 204, 255);
         self.panel.clear(pack_rgba(22, 18, 15, 255));
         self.panel.draw_rect_outline(0, 0, 640, 320, gold);
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(review) = &mut self.review {
+            review.draw(frame, &mut self.panel, gold, cream);
+            self.blit_panel(frame);
+            return;
+        }
         let header = format!(
             "CONSOLE (F10/~/?)  {} [{}]   ESC CLOSE   {}",
             self.active_visual.to_uppercase(),
@@ -414,6 +452,10 @@ impl QuakeConsole {
             .collect();
         self.panel
             .draw_tiny_text(&format!("> {tail}_"), 10, 305, gold);
+        self.blit_panel(frame);
+    }
+
+    fn blit_panel(&self, frame: &mut FrameBuf) {
         let width = frame.width;
         let logical_height = if frame.height * 4 < frame.width * 3 {
             400

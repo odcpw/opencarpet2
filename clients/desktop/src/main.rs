@@ -88,6 +88,10 @@ fn find_repo_root() -> Result<PathBuf, String> {
 
 fn main() {
     let args: Vec<String> = env::args().collect();
+    if args.iter().any(|a| a == "--smoke-clipboard") {
+        console::screenshot::smoke_clipboard();
+        return;
+    }
     if args.iter().any(|a| a == "--smoke-sdl") {
         let sdl = SdlHost::init("Magic Carpet II (SDL Hardware Test)", 640, 480)
             .expect("SDL init failed");
@@ -1295,6 +1299,9 @@ fn run(args: &[String], manifest: &manifest::ResolvedManifest, pack: Option<&str
             launch_mission(&level, false, &mut rt, &assets, &mut ui, &mut game, &mixer, &mut speech);
         }
         let mut drew_game_overlay = false;
+        // An HD overlay can be rendered in several logical passes. Only the
+        // completed frame has every pixel, including the HUD, for a report.
+        let reporting = console.reporting();
         let text_console_after_low = console.open && rt.source_display_state().resolution_mode == 1
             && matches!(rt.mode(), "playing" | "paused");
         if rt.mode() == "playing" || rt.mode() == "paused" {
@@ -1318,10 +1325,10 @@ fn run(args: &[String], manifest: &manifest::ResolvedManifest, pack: Option<&str
                 fb.draw_tiny_text("Enter: retry presentation    Esc: leave mission", 8, 112, color);
                 drew_game_overlay = true;
             } else if rt.mode() == "playing" || rt.mode() == "paused" {
-                if ui.slots.is_open() || console.open {
+                if ui.slots.is_open() || (console.open && !reporting) {
                     game.render_with_overlay(&mut rt, &assets, &mut fb, |logical| {
                         ui.slots.render(&assets, logical, (ui.mouse_x, ui.mouse_y));
-                        if !text_console_after_low { render_console(&mut console, &assets, logical); }
+                        if !text_console_after_low && !reporting { render_console(&mut console, &assets, logical); }
                     });
                     drew_game_overlay = true;
                 } else {
@@ -1349,16 +1356,17 @@ fn run(args: &[String], manifest: &manifest::ResolvedManifest, pack: Option<&str
         }
         if !drew_game_overlay {
             ui.slots.render(&assets, &mut fb, (ui.mouse_x, ui.mouse_y));
-            render_console(&mut console, &assets, &mut fb);
+            if !reporting { render_console(&mut console, &assets, &mut fb); }
         }
         if game.mission_presentation_error().is_none()
             && matches!(rt.mode(), "playing" | "paused") && rt.source_display_state().resolution_mode == 1 {
             fb.finish_low_resolution();
             if text_console_after_low {
                 console::QuakeConsole::enlarge_scene(&mut fb);
-                render_console(&mut console, &assets, &mut fb);
+                if !reporting { render_console(&mut console, &assets, &mut fb); }
             }
         }
+        if reporting { render_console(&mut console, &assets, &mut fb); }
         presented_low = fb.width == 320 && fb.height == 200 && matches!(rt.mode(), "playing" | "paused");
         sdl.present(&fb.pixels, fb.width, fb.height);
         sdl.delay(1);

@@ -56,6 +56,10 @@ def check(package, work):
         env["LD_LIBRARY_PATH"] = str(root / "runtime/lib")
     player = root / "target/release" / ("magiccarpet2-desktop" + suffix)
     run(player, "--smoke-sdl", cwd=work, env=env)
+    # Only write a test image on disposable hosted runners.
+    if os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted":
+        prefix = ["xvfb-run", "-a"] if sys.platform == "linux" else []
+        run(*prefix, player, "--smoke-clipboard", cwd=work, env=env)
     sample = ROOT / "games/salt-meadow"
     run(sys.executable, "-B", sample / "build_sample.py", cwd=ROOT)
     run(player, "--game", sample / "game-manifest.json", "--smoke-game", cwd=work, env=env)
