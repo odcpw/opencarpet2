@@ -2,7 +2,7 @@
 
 Fly Bullfrog’s *Magic Carpet II* in your browser or on your desktop. OpenCarpet2 is an independent tribute built with [CarpetEngine](https://github.com/odcpw/carpetengine).
 
-**[Play now](https://opencarpet2.fly/play/)** · [Multiplayer and trailer](https://opencarpet2.fly/) · [Desktop downloads](https://github.com/odcpw/opencarpet2/releases/tag/v0.1.9) · [Explore Living World](https://opencarpet2.fly/#biomes) · [Player guide](tools/launcher/PLAY.md)
+**[Play now](https://opencarpet2.fly/play/)** · [Multiplayer and trailer](https://opencarpet2.fly/) · [Desktop downloads](https://github.com/odcpw/opencarpet2/releases/tag/v0.1.10) · [Explore Living World](https://opencarpet2.fly/#biomes) · [Player guide](tools/launcher/PLAY.md)
 
 ## I bought the magazine for *TIE Fighter*
 
@@ -22,7 +22,9 @@ OpenCarpet2 is my way of saying [thank you](#thank-you-bullfrog).
 
 Save in the pause menu before closing your tab. Your browser keeps demo and full-game saves separate. Clearing site data removes both.
 
-[Get Magic Carpet II on GOG](https://www.gog.com/en/game/magic_carpet_2_the_netherworlds) · [Host a private game](https://opencarpet2.fly/#friends) · [Report a bug](https://github.com/odcpw/opencarpet2/issues)
+[Get Magic Carpet II on GOG](https://www.gog.com/en/game/magic_carpet_2_the_netherworlds) · [Host a private game](https://opencarpet2.fly/#friends) · [Report a bug](https://github.com/odcpw/opencarpet2/issues/new?title=%5BBug%5D+OpenCarpet2&body=What+happened%3F%0A%0ASteps+to+reproduce%0A1.+%0A%0AExpected+behavior%0A%0APlatform+and+mission%0A)
+
+Press **F9** in the game to open a GitHub draft with game details. Review it before publishing. Keep invites, passwords and game files private.
 
 ## Desktop preview
 

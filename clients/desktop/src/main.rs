@@ -864,11 +864,12 @@ fn run(args: &[String], manifest: &manifest::ResolvedManifest, pack: Option<&str
                 _ => {}
             }
             if console.open && !matches!(ev, Event::Quit | Event::FocusLost | Event::FocusGained)
-                || (ui.subscreen != FrontendSubscreen::Keyboard && console::QuakeConsole::is_toggle(&ev))
+                || (ui.subscreen != FrontendSubscreen::Keyboard &&
+                    (console::QuakeConsole::is_toggle(&ev) || matches!(ev, Event::KeyDown { scancode: sdl::SC_F9, .. })))
             {
                 let missions: Vec<_> = assets.missions.iter().map(|mission| (mission.name.as_str(), mission.level_id.as_str())).collect();
                 let was_open = console.open;
-                console.update_ping_context(&mut rt, matches!(ev, Event::KeyDown { scancode: sdl::SC_RETURN, .. }));
+                console.update_context(&mut rt, matches!(ev, Event::KeyDown { scancode: sdl::SC_RETURN | sdl::SC_F9, .. }));
                 let console_ev = match &ev {
                     Event::MouseDown { button, x, y } if fb.width > 0 && fb.height > 0 => {
                         let logical_h = if fb.height * 4 < fb.width * 3 { 400 } else { 480 };

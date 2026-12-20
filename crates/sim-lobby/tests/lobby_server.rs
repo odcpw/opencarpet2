@@ -292,6 +292,14 @@ fn feedback_api_and_dashboard_roundtrip() {
     assert_eq!(status, 200);
     assert!(dashboard.contains("Playtest Feedback Dashboard"));
     assert!(dashboard.contains("screenshot"));
+    let (_, home) = request(addr, "GET", "/", "");
+    for page in [home, dashboard] {
+        assert!(page.contains("github.com/odcpw/opencarpet2/issues/new?title="));
+        assert!(page.contains("&amp;body="));
+        assert!(page.contains(r#"target="_blank" rel="noopener noreferrer""#));
+        assert!(!page.contains("{{issue_url}}"));
+        assert!(!page.contains("Submit feedback"));
+    }
 
     // Screenshot upload, serving, and traversal rejection.
     let jpeg_data_url = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAABAAEDASIAAhEBAxEB/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/xAAUAQEAAAAAAAAAAAAAAAAAAAAA/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAwDAQACEQMRAD8AKwA//9k=";

@@ -20,6 +20,15 @@ use std::{
 };
 const LIMIT: usize = 64 * 1024;
 const FEEDBACK_BODY_LIMIT: usize = 4 * 1024 * 1024;
+// Shared by the lobby and old bookmarks to the local feedback dashboard.
+// Keep invitations, server addresses and the player's identity out of this link.
+const ISSUE_URL: &str = concat!(
+    "https://github.com/odcpw/opencarpet2/issues/new?title=%5BBug%5D+Multiplayer+lobby",
+    "&amp;body=%23%23+What+happened%0A%0A%23%23+Steps+to+reproduce%0A1.+%0A%0A",
+    "%23%23+Expected+behavior%0A%0A%23%23+Game+details%0A-+Multiplayer+lobby",
+    "%0A-+Mode+and+map%3A+%0A-+Browser%3A+%0A%0APlease+omit+room+links+and+passwords."
+);
+
 #[derive(Debug)]
 struct Request {
     method: String,
@@ -928,7 +937,9 @@ pub(crate) fn serve(mut stream: TcpStream, shared: &Arc<Shared>) -> io::Result<(
             &mut stream,
             "200 OK",
             "text/html; charset=utf-8",
-            include_str!("feedback.html").as_bytes(),
+            include_str!("feedback.html")
+                .replace("{{issue_url}}", ISSUE_URL)
+                .as_bytes(),
         );
     }
     if req.method == "POST" && path == "/api/mc2/session" {
@@ -1047,7 +1058,7 @@ pub(crate) fn serve(mut stream: TcpStream, shared: &Arc<Shared>) -> io::Result<(
                 &mut stream,
                 "200 OK",
                 "text/html; charset=utf-8",
-                html.as_bytes(),
+                html.replace("{{issue_url}}", ISSUE_URL).as_bytes(),
             )
         }
         ("GET", p) => {

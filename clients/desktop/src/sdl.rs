@@ -89,6 +89,12 @@ pub enum Event {
     FocusGained,
 }
 
+pub fn open_url(url: &str) -> bool {
+    let Ok(url) = CString::new(url) else { return false };
+    // SDL borrows this NUL-terminated URL only for the duration of the call.
+    unsafe { SDL_OpenURL(url.as_ptr()) == 0 }
+}
+
 pub type AudioCallback = extern "C" fn(*mut c_void, *mut i16, c_int);
 
 // Cargo attaches build-script link libraries to the package's library when a
@@ -97,6 +103,7 @@ pub type AudioCallback = extern "C" fn(*mut c_void, *mut i16, c_int);
 #[cfg_attr(not(target_arch = "wasm32"), link(name = "SDL2"))]
 unsafe extern "C" {
     fn mc_sdl_init(title: *const c_char, win_w: c_int, win_h: c_int, fullscreen: c_int, vsync: c_int, software: c_int) -> c_int;
+    fn SDL_OpenURL(url: *const c_char) -> c_int;
     fn SDL_GetError() -> *const c_char;
     fn mc_sdl_display_info() -> *const c_char;
     fn mc_sdl_open_audio(freq: c_int, cb: AudioCallback, userdata: *mut c_void) -> c_int;

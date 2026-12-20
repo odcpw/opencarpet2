@@ -11,6 +11,7 @@ import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 import webbrowser
+from urllib.parse import urlencode
 
 INK, PANEL, GOLD = "#0b1722", "#173140", "#f6c67a"
 IVORY, MUTED, SEA = "#fff3dd", "#afc6cc", "#80d5c6"
@@ -186,8 +187,7 @@ class Window:
                         "original": "Classic indexed graphics in your browser.",
                         "desktop": "Native SDL player with the classic software renderer."}[self.look],
                        40, 114, 15, MUTED)
-            self.label("Report a problem in the console with  bug <message>." if self.look == "desktop"
-                       else "Press F9 or type bug in the console to save a report.", 40, 211, 13, MUTED)
+            self.label("In game, press F9 or type bug in the console to open a GitHub draft.", 40, 211, 13, MUTED)
             self.button("Play", 40, 160, 174, self.launch, True)
             self.button("Host friends…", 222, 160, 174, self.host)
             self.button("Verify files", 404, 160, 174, lambda: self.start("Checking game files", "--verify"))
@@ -206,6 +206,7 @@ class Window:
                 self.button("Back", 552, 146, 208, self.back)
         tk.Frame(self.body, bg=PANEL).place(x=40, y=236, width=720, height=1)
         self.label(self.app.VERSION, 40, 259, 13, MUTED)
+        self.button("Report a bug", 262, 249, 134, self.report_bug, height=38)
         if self.ready:
             self.button("Reports", 410, 249, 116, self.reports, height=38)
         base = self.app.data_home() / "opencarpet2"
@@ -254,6 +255,16 @@ class Window:
         self.root.clipboard_clear()
         self.root.clipboard_append(self.invitation)
         self.password_button.config(text="Copied")
+
+    def report_bug(self):
+        query = urlencode({
+            "title": "[Bug] Desktop launcher",
+            "body": "## What happened\n\n## Steps to reproduce\n1. \n\n## Expected behavior\n\n"
+                    f"## Game details\n- Launcher: {self.app.VERSION}\n- Platform: {sys.platform}",
+        })
+        url = "https://github.com/odcpw/opencarpet2/issues/new?" + query
+        if not webbrowser.open_new_tab(url):
+            messagebox.showinfo("Report a bug", "Open https://github.com/odcpw/opencarpet2/issues/new in your browser.")
 
     def reports(self):
         path = self.app.home() / "playtest-feedback"

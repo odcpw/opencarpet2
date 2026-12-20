@@ -126,12 +126,23 @@ Save last clip** before leaving the page or finishing another recording.
 
 ## Reporting a bug
 
-Press the backtick key to open the game console. In the browser type `bug` or
-press F9. In Desktop type `bug` followed by your description. Include your
-mission, what happened, and how to reproduce it. Use **Reports** to open the
-folder containing feedback.jsonl. Each line is one report. Share the relevant
-line with the project after checking its contents, including any screenshot.
-Reports stay local until you choose to share them.
+Press **F9** in OpenCarpet2 or choose **F10 → Report a bug** in the browser.
+You can also type `bug` or `bug <short description>` in the console. For setup
+and connection problems, use **Report a bug** in the launcher or lobby.
+
+Your browser opens a GitHub draft with your description and basic game details.
+Sign in if needed, add steps to reproduce the problem and check the draft
+before you click **Create**. Issues are public. Keep passwords, invitation
+links, game files and personal details out of your report.
+
+The game stays open. Multiplayer keeps running. If a tab was blocked, choose
+**Open GitHub draft** in the game. Check the preview and choose **Copy screenshot**
+to copy the game frame without the console or report dialog. Paste into the
+issue description with Ctrl+V or ⌘V. GitHub uploads the image when you paste.
+If the browser blocks copying, use **Save screenshot** and attach the PNG.
+If the native desktop
+player cannot open a browser, look for `issue-links.txt` under **Reports**.
+That folder also holds reports from previous versions.
 
 Use **Verify files** to check the installed campaign. **Reinstall** keeps your
 profiles and reports. The launcher's local browser player and native desktop

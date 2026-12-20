@@ -290,7 +290,7 @@ fn play(
     let mut pressed = None;
     // Establish the 320x200 logical coordinates before accepting menu input.
     sdl.present(&frame.pixels, frame.width, frame.height);
-    let mut console = crate::console::QuakeConsole::new();
+    let mut console = crate::console::QuakeConsole::for_sample();
     let mut joystick = crate::joystick::JoystickInput::default();
     let mut joystick_events = std::collections::VecDeque::new();
     let prefs = sim_core::game_runtime::preferences::PlayerPreferences::default();

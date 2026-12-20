@@ -1,37 +1,19 @@
-export interface FeedbackOptions {
-  endpoint?: string;
+interface FeedbackOptions {
   description?: string;
   onOpen?: () => void;
   onClose?: () => void;
-  captureScreenshot?: () => Promise<string | null> | string | null;
-}
-export interface FeedbackFields {
-  author: string;
-  category: string;
-  title: string;
-  description: string;
-  context: unknown;
-  screenshot_data_url?: string | null;
+  captureScreenshot?: () => HTMLCanvasElement | null;
 }
 
-interface OriginalFeedbackStatus {
-  level_id?: string | null;
+export interface FeedbackContext {
+  runtime: 'WASM' | 'Hosted' | 'Local server' | 'Arena';
+  mode: 'Demo' | 'Campaign' | 'Co-op' | 'PvP' | 'Solo';
+  level?: string | null;
   phase?: string | null;
-  next_sequence?: number | null;
-  asset_revision?: number | null;
-  ready: boolean;
-  error?: string | null;
-  renderer?: string;
-  coop?: { code?: string; player_count: number } | null;
-  ai?: unknown;
-}
-
-interface OriginalFeedbackTelemetry {
-  level_id?: string | null;
-  phase?: string | null;
+  visual?: string;
   tick?: bigint | null;
-  asset_revision?: number | null;
-  error?: string | null;
+  players?: number;
+  error?: boolean;
 }
 
 export function missionName(levelId: string | null | undefined): string | null {
@@ -42,369 +24,138 @@ export function missionName(levelId: string | null | undefined): string | null {
   return slug.split(/[_-]+/).map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
 }
 
-function redactErrorUrls(message: string): string {
-  return message.replace(/(https?:\/\/)[^\s/@]+@/gi, '$1')
-    .replace(/([?&][\w.%~-]+=)[^&#\s"'<>)]*/g, '$1[redacted]')
-    .replace(/(https?:\/\/[^\s"'<>#]+)#[^\s"'<>)]*/gi, '$1');
-}
-
-export function buildOriginalFeedbackContext(
-  status: OriginalFeedbackStatus | null,
-  lastKnown: OriginalFeedbackTelemetry,
-  visualPreset: string,
-  location: Pick<Location, 'pathname' | 'search'>,
-) {
-  const levelId = status?.level_id ?? lastKnown.level_id ?? null;
-  const frameTick = lastKnown.tick?.toString() ?? null;
-  const tick = status?.next_sequence ?? frameTick;
-  const error = status?.error || lastKnown.error;
-  const { code, ...coop } = status?.coop ?? {};
-  return {
-    source: 'original-browser',
-    error: error ? redactErrorUrls(error) : null,
-    mission: levelId,
-    level_id: levelId,
-    mission_name: missionName(levelId),
-    phase: status?.phase ?? lastKnown.phase ?? null,
-    tick,
-    sequence: tick,
-    frame_tick: frameTick,
-    asset_revision: status?.asset_revision ?? lastKnown.asset_revision ?? null,
-    ready: status?.ready ?? null,
-    renderer: status?.renderer ?? null,
-    visual: visualPreset === 'tribute' || visualPreset === 'voxel' ? 'living-world'
-      : visualPreset === 'indexed' ? 'classic' : visualPreset,
-    voxel: visualPreset === 'voxel',
-    coop: status?.coop ? { ...coop, has_room_code: Boolean(code) } : null,
-    ai: status?.ai ?? null,
-    path: location.pathname,
-    session_id: new URLSearchParams(location.search).has('sid'),
-  };
-}
-
-export function installFeedbackErrorCapture(
-  page: Pick<Window, 'addEventListener'> = window,
-  logger: Pick<Console, 'error'> = console,
-) {
-  const recentErrors: { timestamp: string; source: string; message: string }[] = [];
-  const record = (source: string, ...values: unknown[]) => {
-    try {
-      const message = redactErrorUrls(values.map(value => {
-        try { return String(value); } catch { return '[unprintable error]'; }
-      }).join(' ')).slice(0, 300);
-      recentErrors.push({ timestamp: new Date().toISOString(), source, message });
-      if (recentErrors.length > 8) recentErrors.shift();
-    } catch { /* Diagnostics must leave the original error behavior intact. */ }
-  };
-  const originalError = logger.error;
-  logger.error = (...args: unknown[]) => {
-    record('console.error', ...args);
-    originalError.apply(logger, args);
-  };
-  page.addEventListener('error', event => record('window.error', event.error ?? event.message));
-  page.addEventListener('unhandledrejection', event => record('unhandledrejection', event.reason));
-  return () => recentErrors.slice();
-}
-
-const MAX_SCREENSHOT_DATA_URL_LEN = 3_500_000;
-const SCREENSHOT_DATA_URL_RE = /^data:image\/(?:jpeg|jpg|png);base64,[A-Za-z0-9+/=\r\n]+$/;
-
-/** Resolve the lobby endpoint when the original bridge is accessed directly. */
-export function feedbackEndpoint(location: Pick<Location, 'port' | 'hostname'>, endpoint?: string): string {
-  if (endpoint) return endpoint;
-  if (location.port === '8088') {
-    const host = location.hostname.includes(':') && !location.hostname.startsWith('[') ? `[${location.hostname}]` : location.hostname;
-    return `http://${host}:8080/api/feedback`;
-  }
-  return '/api/feedback';
-}
-
-export function sanitizeScreenshotDataUrl(value: unknown): string | undefined {
-  if (typeof value !== 'string') return undefined;
-  const trimmed = value.trim();
-  if (!trimmed || trimmed.length > MAX_SCREENSHOT_DATA_URL_LEN) return undefined;
-  return SCREENSHOT_DATA_URL_RE.test(trimmed) ? trimmed : undefined;
-}
-
-export function formatFeedback(fields: FeedbackFields): FeedbackFields {
-  const clean = (value: string, max: number) => value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim().slice(0, max);
-  const seen = new WeakSet<object>();
-  let context: unknown = null;
-  try {
-    const text = JSON.stringify(fields.context, (_key, value: unknown) => {
-      if (typeof value === 'bigint') return value.toString();
-      if (typeof value === 'object' && value !== null) {
-        if (seen.has(value)) return '[circular]';
-        seen.add(value);
-      }
-      return value;
-    });
-    if (text && text.length <= 24000) context = JSON.parse(text) as unknown;
-    else if (text) context = { truncated: true };
-  } catch { context = { unavailable: true }; }
-  const formatted: FeedbackFields = {
-    author: clean(fields.author, 100),
-    category: clean(fields.category, 100),
-    title: clean(fields.title, 200),
-    description: clean(fields.description, 16000),
-    context,
-  };
-  const screenshot = sanitizeScreenshotDataUrl(fields.screenshot_data_url);
-  if (screenshot) formatted.screenshot_data_url = screenshot;
-  return formatted;
-}
-
-/** Downscale and encode a canvas snapshot to a compact JPEG data URL. */
-export function encodeCanvasScreenshot(source: HTMLCanvasElement, maxWidth = 1280, quality = 0.82): string | null {
-  try {
-    if (!source.width || !source.height) return null;
-    const scale = source.width > maxWidth ? maxWidth / source.width : 1;
-    const width = Math.max(1, Math.round(source.width * scale));
-    const height = Math.max(1, Math.round(source.height * scale));
-    const out = document.createElement('canvas');
-    out.width = width;
-    out.height = height;
-    const ctx = out.getContext('2d');
-    if (!ctx) return null;
-    ctx.fillStyle = '#000';
-    ctx.fillRect(0, 0, width, height);
-    ctx.drawImage(source, 0, 0, width, height);
-    return sanitizeScreenshotDataUrl(out.toDataURL('image/jpeg', quality)) ?? null;
-  } catch {
-    return null;
-  }
-}
-
-/** Decode and resize an attached/pasted image Blob to a compact JPEG data URL. */
-export async function imageBlobToDataUrl(blob: Blob, maxWidth = 1280, quality = 0.82): Promise<string | null> {
-  try {
-    if (typeof createImageBitmap === 'function') {
-      const bitmap = await createImageBitmap(blob);
+// Snapshot the rendered canvases only. DOM overlays (including the console) are
+// never part of the image. Encode once and use the same PNG for preview and paste.
+function offerScreenshot(dialog: HTMLDialogElement, frame: HTMLCanvasElement): void {
+  frame.toBlob(image => {
+    if (!image || !dialog.open) return;
+    const url = URL.createObjectURL(image);
+    dialog.addEventListener('close', () => URL.revokeObjectURL(url), { once: true });
+    const capture = dialog.querySelector<HTMLElement>('[data-capture]')!;
+    const copy = capture.querySelector('button')!;
+    const save = capture.querySelector('a')!;
+    const hint = capture.querySelector('small')!;
+    capture.querySelector('img')!.src = url;
+    save.href = url;
+    capture.hidden = false;
+    if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') return;
+    copy.hidden = false;
+    save.hidden = true;
+    hint.textContent = 'Paste into the GitHub description to upload.';
+    copy.onclick = async () => {
       try {
-        const scale = bitmap.width > maxWidth ? maxWidth / bitmap.width : 1;
-        const width = Math.max(1, Math.round(bitmap.width * scale));
-        const height = Math.max(1, Math.round(bitmap.height * scale));
-        const out = document.createElement('canvas');
-        out.width = width;
-        out.height = height;
-        const ctx = out.getContext('2d');
-        if (!ctx) return null;
-        ctx.fillStyle = '#000';
-        ctx.fillRect(0, 0, width, height);
-        ctx.drawImage(bitmap, 0, 0, width, height);
-        return sanitizeScreenshotDataUrl(out.toDataURL('image/jpeg', quality)) ?? null;
-      } finally {
-        bitmap.close();
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': image })]);
+        hint.textContent = 'Copied. Paste in GitHub with Ctrl+V or ⌘V.';
+      } catch {
+        copy.hidden = true;
+        save.hidden = false;
+        hint.textContent = 'Clipboard blocked. Save this image and attach it on GitHub.';
+        save.focus();
       }
-    }
-  } catch {
-    // Fall through to FileReader fallback for JPEG/PNG blobs.
-  }
-  if ((blob.type === 'image/jpeg' || blob.type === 'image/png') && blob.size <= 2_500_000) {
-    return await new Promise<string | null>(resolve => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(sanitizeScreenshotDataUrl(reader.result) ?? null);
-      reader.onerror = () => resolve(null);
-      reader.readAsDataURL(blob);
-    });
-  }
-  return null;
+    };
+  }, 'image/png');
 }
 
-function approximateKb(dataUrl: string): number {
-  const comma = dataUrl.indexOf(',');
-  const bytes = comma >= 0 ? Math.floor(((dataUrl.length - comma - 1) * 3) / 4) : 0;
-  return Math.max(1, Math.round(bytes / 1024));
+// Explicitly pick public fields. Status payloads, invite URLs, errors and player names
+// can contain credentials or paths. Never serialize them into a GitHub query.
+export function issueDraft(context: FeedbackContext, description = '', agent = '') {
+  const label = (text?: string | null) => text && /^[a-z0-9_.-]{1,64}$/i.test(text) ? text : undefined;
+  const level = label(context.level);
+  const visual = context.visual === 'tribute' ? 'Living World'
+    : context.visual === 'indexed' ? 'classic' : label(context.visual);
+  const version = label(import.meta.env?.VITE_OPENCARPET_VERSION) ?? 'development';
+  const browser = agent.match(/(?:Edg|Firefox|Chrome|Version)\/[0-9]+/g)?.at(-1)?.replace('Version/', 'Safari/');
+  const platform = agent.match(/Android|iPhone|iPad|Windows|Macintosh|Linux/)?.[0];
+  const client = [context.runtime, version, browser, platform].filter(Boolean).join(', ');
+  const details = [
+    '## Game details', '- Browser (' + client + ')', '- Mode: ' + context.mode,
+    level && '- Level: ' + level,
+    label(context.phase) && '- Phase: ' + context.phase,
+    visual && '- Graphics: ' + visual,
+    context.tick != null && '- Tick: ' + context.tick,
+    context.players && Number.isInteger(context.players) && '- Players: ' + context.players,
+    context.error && '- An error was displayed. Please remove any personal details before adding the error message.',
+  ].filter(Boolean).join('\n');
+  const repo = context.runtime === 'Arena' ? 'carpetengine' : 'opencarpet2';
+  const url = new URL('https://github.com/odcpw/' + repo + '/issues/new');
+  url.searchParams.set('title', '[Bug] ' + context.mode + ' / ' + (missionName(level) || 'Browser'));
+  const render = (message: string) => {
+    const body = '## What happened\n' + message + '\n\n## Steps to reproduce\n1. \n\n## Expected behavior\n\n\n' + details;
+    url.searchParams.set('body', body);
+    return body;
+  };
+  // Leave space for sign-in redirects. Truncate only player prose, at code point boundaries.
+  const text = description.trim();
+  let body = render(text.slice(0, 1800));
+  if (url.href.length > 1800 || text.length > 1800) {
+    const chars = Array.from(text.slice(0, 1800));
+    do {
+      chars.length = Math.floor(chars.length * 0.8);
+      body = render(chars.join('') + '… [shortened]');
+    } while (chars.length && url.href.length > 1800);
+  }
+  return { href: url.href, body };
 }
 
-export function installFeedbackHotkey(getContext: () => unknown, options: FeedbackOptions = {}): () => void {
+export function installFeedbackHotkey(getContext: () => FeedbackContext, options: FeedbackOptions = {}): () => void {
   const listener = (event: KeyboardEvent) => {
-    if (event.code !== 'F9' || event.repeat) return;
-    event.preventDefault(); event.stopImmediatePropagation();
-    openFeedbackModal(getContext(), options);
+    if (event.code !== 'F9') return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (!event.repeat) openFeedbackModal(getContext(), options);
   };
   window.addEventListener('keydown', listener, true);
   return () => window.removeEventListener('keydown', listener, true);
 }
 
-export function openFeedbackModal(context: unknown, options: FeedbackOptions = {}): void {
+export function openFeedbackModal(context: FeedbackContext, options: FeedbackOptions = {}): void {
   if (document.getElementById('playtest-feedback-modal')) return;
-  let initialScreenshot: string | null = null;
-  let pendingCapture: Promise<string | null> | null = null;
-  if (options.captureScreenshot) {
-    try {
-      const result = options.captureScreenshot();
-      if (typeof result === 'string' || result === null) {
-        initialScreenshot = sanitizeScreenshotDataUrl(result) ?? null;
-      } else {
-        pendingCapture = Promise.resolve(result)
-          .then(url => sanitizeScreenshotDataUrl(url) ?? null)
-          .catch(() => null);
-      }
-    } catch {
-      initialScreenshot = null;
-    }
-  }
+  const draft = issueDraft(context, options.description, navigator.userAgent);
+  const dialog = document.createElement('dialog');
+  dialog.id = 'playtest-feedback-modal';
+  dialog.setAttribute('aria-labelledby', 'issue-heading');
+  dialog.innerHTML = `<style>
+    #playtest-feedback-modal{width:min(440px,82vw);max-height:80vh;padding:24px;color:#eee0bd;background:linear-gradient(145deg,#222c34,#13191f);border:1px solid #b89c65;border-radius:10px;box-shadow:0 18px 60px #000b;font:15px/1.5 system-ui,sans-serif}
+    #playtest-feedback-modal::backdrop{background:#080d12aa}
+    #playtest-feedback-modal h2{margin:0;color:#f5d59b;font:26px Georgia,serif}
+    #playtest-feedback-modal a{color:#f6d292;text-underline-offset:3px}
+    #playtest-feedback-modal pre{max-height:24vh;overflow:auto;white-space:pre-wrap;color:#c9d5df;font-size:13px}
+    #playtest-feedback-modal summary{cursor:pointer}
+    #playtest-feedback-modal button{background:#edca8a;color:#19212a;border:0;border-radius:5px;padding:10px 15px;margin:16px 0 0;font:bold 14px system-ui;cursor:pointer}
+    #playtest-feedback-modal [data-capture]:not([hidden]){display:flex;align-items:center;gap:14px;margin:16px 0}
+    #playtest-feedback-modal [data-capture] img{width:32%;max-height:94px;object-fit:contain;background:#10161b;border-radius:4px}
+    #playtest-feedback-modal [data-capture] button{margin:0;background:#35444b;color:#ffe2a8;border:1px solid #997d51}
+    #playtest-feedback-modal small{display:block;color:#d4dce1;margin-top:6px}
+  </style>
+  <h2 id="issue-heading">Report a bug</h2>
+  <p>Review the draft in the GitHub tab. Sign in if needed and click <strong>Create</strong> to publish it. Leave out passwords, invites and game files.</p>
+  <p><a data-issue target="_blank" rel="noopener noreferrer">Open GitHub draft ↗</a></p>
+  <div data-capture hidden>
+    <img alt="Captured game screen">
+    <div><button type="button" hidden>Copy screenshot</button>
+    <a download="game-screenshot.png">Save screenshot</a>
+    <small role="status">Attach the saved image on GitHub.</small></div>
+  </div>
+  <details><summary>View or copy the draft</summary><pre></pre></details>
+  <button type="button" autofocus>Back to game</button>`;
+  const link = dialog.querySelector<HTMLAnchorElement>('[data-issue]')!;
+  link.href = draft.href;
+  dialog.querySelector('pre')!.textContent = draft.body;
+  // Freeze the frame before opening either UI. PNG encoding runs asynchronously.
+  try {
+    const frame = options.captureScreenshot?.();
+    if (frame) offerScreenshot(dialog, frame);
+  } catch { /* Canvas access is optional. */ }
+  document.body.append(dialog);
+  // Launch during the original click/key event, even if the host has disconnected.
+  link.click();
   options.onOpen?.();
   if (document.pointerLockElement) document.exitPointerLock();
-  const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  const overlay = document.createElement('div'); overlay.id = 'playtest-feedback-modal';
-  overlay.innerHTML = `<style>
-    #playtest-feedback-modal{position:fixed;inset:0;z-index:2147483647;display:grid;place-items:center;background:#090806bb;color:#eee0bd;font:15px/1.4 system-ui,sans-serif}
-    #playtest-feedback-modal *{box-sizing:border-box}#playtest-feedback-modal form{width:min(560px,94vw);max-height:94vh;overflow:auto;background:linear-gradient(140deg,#373027,#201b17);border:1px solid #b18c50;border-radius:9px;padding:22px;box-shadow:0 18px 60px #000c}
-    #playtest-feedback-modal h2{font:27px Georgia,serif;margin:0 0 10px;color:#e8c784}#playtest-feedback-modal label{display:block;margin:10px 0 4px;color:#dbca9f}#playtest-feedback-modal input:not([type=checkbox]):not([type=file]),#playtest-feedback-modal select,#playtest-feedback-modal textarea{width:100%;background:#161411;color:#f7e9ce;border:1px solid #786344;border-radius:4px;padding:9px;font:inherit}#playtest-feedback-modal textarea{min-height:90px;resize:vertical}#playtest-feedback-modal pre{max-height:100px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;color:#c8b999}#playtest-feedback-modal button{cursor:pointer;padding:9px 14px;margin:8px 8px 0 0;background:#dfb56d;color:#21170b;border:0;border-radius:4px;font-weight:bold}#playtest-feedback-modal [data-close],#playtest-feedback-modal .fb-shot-btn{background:#544638;color:#f2e5c7}#playtest-feedback-modal .fb-shot-btn{padding:6px 10px;margin:0;font-size:13px;font-weight:600}#playtest-feedback-modal [role=status]{color:#f0cc80}
-    #playtest-feedback-modal .fb-shot-box{margin:12px 0;padding:10px 12px;background:#161411;border:1px solid #786344;border-radius:6px}
-    #playtest-feedback-modal .fb-shot-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-content:space-between}
-    #playtest-feedback-modal .fb-shot-toggle{display:inline-flex;align-items:center;gap:7px;margin:0;cursor:pointer;color:#f2e5c7;font-weight:600}
-    #playtest-feedback-modal .fb-shot-toggle input{width:auto;margin:0;accent-color:#dfb56d}
-    #playtest-feedback-modal .fb-shot-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
-    #playtest-feedback-modal .fb-shot-preview{display:block;max-width:100%;max-height:190px;object-fit:contain;margin-top:9px;border:1px solid #65543b;border-radius:4px;background:#0a0908}
-    #playtest-feedback-modal .fb-shot-preview[hidden],#playtest-feedback-modal [data-shot-clear][hidden]{display:none}
-    #playtest-feedback-modal .fb-shot-meta{display:block;margin-top:6px;font-size:12px;color:#c8b999}
-  </style><form><h2>Report a bug or idea</h2><label>Category<select name="category"><option>Bug</option><option>Visual / Art</option><option>Controls / Feel</option><option>AI / Wingman</option><option>Multiplayer</option><option>Idea</option></select></label><label>Author<input name="author" maxlength="100" autocomplete="name"></label><label>Short title<input name="title" maxlength="200" required></label><label>Details<textarea name="description" maxlength="16000" required></textarea></label><div class="fb-shot-box"><div class="fb-shot-row"><label class="fb-shot-toggle"><input type="checkbox" name="attach_screenshot"> Attach screenshot</label><div class="fb-shot-actions"><input type="file" accept="image/*" data-shot-file hidden><button type="button" class="fb-shot-btn" data-shot-pick>Choose image…</button><button type="button" class="fb-shot-btn" data-shot-clear hidden>Clear</button></div></div><img class="fb-shot-preview" alt="Screenshot preview" hidden><small class="fb-shot-meta"></small></div><details><summary>Captured context</summary><pre></pre></details><button type="submit">Send feedback</button><button type="button" data-close>Close</button><p role="status" aria-live="polite"></p></form>`;
-  document.body.append(overlay);
-  const form = overlay.querySelector('form')!;
-  if (document.documentElement.hasAttribute('data-standalone')) {
-    form.querySelector<HTMLButtonElement>('[type=submit]')!.textContent = 'Save report on this computer';
-  }
-  const author = form.elements.namedItem('author') as HTMLInputElement;
-  const title = form.elements.namedItem('title') as HTMLInputElement;
-  const description = form.elements.namedItem('description') as HTMLTextAreaElement;
-  const category = form.elements.namedItem('category') as HTMLSelectElement;
-  const attachBox = form.elements.namedItem('attach_screenshot') as HTMLInputElement;
-  const fileInput = overlay.querySelector<HTMLInputElement>('[data-shot-file]')!;
-  const pickBtn = overlay.querySelector<HTMLButtonElement>('[data-shot-pick]')!;
-  const clearBtn = overlay.querySelector<HTMLButtonElement>('[data-shot-clear]')!;
-  const preview = overlay.querySelector<HTMLImageElement>('.fb-shot-preview')!;
-  const shotMeta = overlay.querySelector<HTMLElement>('.fb-shot-meta')!;
-  const status = overlay.querySelector<HTMLElement>('[role=status]')!;
-  try { author.value = localStorage.getItem('playtest-feedback-author') ?? ''; } catch { /* Storage is optional. */ }
-  description.value = options.description ?? '';
-  const contextPreview = overlay.querySelector('pre')!;
-  contextPreview.textContent = 'Capturing context…';
-  const capturedContext = Promise.resolve(context).catch(() => ({ unavailable: true })).then(value =>
-    formatFeedback({ author: '', category: '', title: '', description: '', context: value }).context);
-  void capturedContext.then(value => {
-    contextPreview.textContent = JSON.stringify(value, null, 2);
-  });
-
-  let screenshotDataUrl: string | null = null;
-  let userEditedScreenshot = false;
-
-  const setScreenshot = (dataUrl: string | null, label: string, fromUser = false) => {
-    if (fromUser) userEditedScreenshot = true;
-    screenshotDataUrl = dataUrl;
-    if (dataUrl) {
-      preview.src = dataUrl;
-      preview.hidden = false;
-      attachBox.disabled = false;
-      attachBox.checked = true;
-      clearBtn.hidden = false;
-      pickBtn.textContent = 'Replace image…';
-      shotMeta.textContent = `${label} · ${approximateKb(dataUrl)} KB (or paste with Ctrl+V)`;
-    } else {
-      preview.removeAttribute('src');
-      preview.hidden = true;
-      attachBox.checked = false;
-      attachBox.disabled = true;
-      clearBtn.hidden = true;
-      pickBtn.textContent = 'Choose image…';
-      fileInput.value = '';
-      shotMeta.textContent = label;
-    }
-  };
-
-  if (initialScreenshot) {
-    setScreenshot(initialScreenshot, 'Captured automatically');
-  } else if (pendingCapture) {
-    setScreenshot(null, 'Capturing screenshot…');
-    void pendingCapture.then(dataUrl => {
-      if (userEditedScreenshot || !overlay.isConnected) return;
-      if (dataUrl) setScreenshot(dataUrl, 'Captured automatically');
-      else setScreenshot(null, 'No screenshot attached — paste (Ctrl+V) or choose an image.');
-    });
-  } else {
-    setScreenshot(null, 'No screenshot attached — paste (Ctrl+V) or choose an image.');
-  }
-
-  const attachBlob = async (blob: Blob, label: string) => {
-    shotMeta.textContent = 'Processing image…';
-    const dataUrl = await imageBlobToDataUrl(blob);
-    if (!overlay.isConnected) return;
-    if (dataUrl) setScreenshot(dataUrl, label, true);
-    else shotMeta.textContent = 'Could not read image (use JPEG or PNG).';
-  };
-
-  pickBtn.addEventListener('click', () => fileInput.click());
-  fileInput.addEventListener('change', () => {
-    const file = fileInput.files?.[0];
-    if (file) void attachBlob(file, file.name || 'Attached image');
-  });
-  clearBtn.addEventListener('click', () => {
-    setScreenshot(null, 'Screenshot cleared — paste (Ctrl+V) or choose an image.', true);
-  });
-
-  const onPaste = (event: ClipboardEvent) => {
-    const items = event.clipboardData?.items;
-    if (!items) return;
-    for (const item of items) {
-      if (item.type.startsWith('image/')) {
-        const file = item.getAsFile();
-        if (file) {
-          event.preventDefault();
-          void attachBlob(file, 'Pasted screenshot');
-          break;
-        }
-      }
-    }
-  };
-  window.addEventListener('paste', onPaste);
-
-  const close = () => {
-    window.removeEventListener('paste', onPaste);
-    window.removeEventListener('keydown', onEscape, true);
-    overlay.remove();
+  dialog.querySelector<HTMLButtonElement>('[autofocus]')!.onclick = () => dialog.close();
+  dialog.addEventListener('keydown', event => event.stopPropagation());
+  dialog.addEventListener('close', () => {
+    dialog.remove();
     options.onClose?.();
-    previous?.focus({ preventScroll: true });
-  };
-  const onEscape = (event: KeyboardEvent) => {
-    if (event.key !== 'Escape') return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    close();
-  };
-  window.addEventListener('keydown', onEscape, true);
-  overlay.querySelector('[data-close]')!.addEventListener('click', close);
-  overlay.addEventListener('keydown', event => event.stopPropagation());
-  form.addEventListener('submit', event => {
-    event.preventDefault();
-    const button = form.querySelector<HTMLButtonElement>('[type=submit]')!;
-    if (button.disabled) return;
-    const payload = formatFeedback({
-      author: author.value,
-      category: category.value,
-      title: title.value,
-      description: description.value,
-      context: null,
-      screenshot_data_url: attachBox.checked ? screenshotDataUrl : null,
-    });
-    if (!payload.title || !payload.description) { status.textContent = 'Please enter a title and details.'; return; }
-    try { localStorage.setItem('playtest-feedback-author', payload.author); } catch { /* Storage is optional. */ }
-    button.disabled = true; status.textContent = 'Saving…';
-    void capturedContext
-      .then(value => fetch(feedbackEndpoint(window.location, options.endpoint), {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...payload, context: value }),
-      }))
-      .then(async response => {
-        const result = await response.json() as { id?: string; github_queued?: boolean; local?: boolean; error?: string };
-        if (!response.ok) throw new Error(result.error ?? 'Could not save feedback');
-        status.textContent = result.local
-          ? `Saved on this computer as ${result.id}. Open Reports in the launcher to share it.`
-          : `Saved as ${result.id}${result.github_queued ? ' & queued for GitHub!' : '!'}`;
-      })
-      .catch((error: unknown) => { status.textContent = String(error); })
-      .finally(() => { button.disabled = false; });
-  });
-  title.focus();
+  }, { once: true });
+  dialog.showModal();
 }

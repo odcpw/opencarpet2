@@ -552,7 +552,7 @@ body.in-flight{overflow:hidden}
   <div class="wrap">
     <div class="brand"><b>✦</b> OPENCARPET2 <span class="sub">/ Flight hub</span></div>
     <div class="header-actions">
-      <a class="header-link" href="/feedback">Feedback</a>
+      <a class="header-link" id="report-bug" href="{{issue_url}}" target="_blank" rel="noopener noreferrer" title="Open a GitHub draft (F9)">Report a bug ↗</a>
       <span class="sub hidden" id="mc2-capacity"></span>
       <span class="status-pill" id="status">● Connecting</span>
     </div>
@@ -828,7 +828,7 @@ body.in-flight{overflow:hidden}
                   <li>🤝 <b>Wingmate</b> <span>Fly Co-op. Squad Leader at 5 runs.</span></li>
                   <li>🏰 <b>Campaign Victor</b> <span>Clear a mission. Silver at 5, Netherworld Master at 15.</span></li>
                   <li>⚔️ <b>Arena Champion</b> <span>Win a PvP match. Warlord at 5 wins.</span></li>
-                  <li>🐛 <b>Bug Hunter</b> <span>File a bug report. QA Legend at 3.</span></li>
+                  <li>🐛 <b>Bug Hunter</b> <span>Awarded for past local playtest reports.</span></li>
                 </ul>
               </details>
               <button type="button" class="text-button hidden" id="leaderboard-all" aria-haspopup="dialog">View all</button>
@@ -924,7 +924,7 @@ body.in-flight{overflow:hidden}
       <a href="/arena.html?solo=1&amp;mode=coop&amp;map=1&amp;biome=day" id="demo-salt">Salt Meadow (Demo Arena)</a>
     </div>
     <div class="footer-links">
-      <a href="/feedback">Feedback Dashboard</a>
+      <a href="/feedback">Past local reports</a>
     </div>
   </div>
 </footer>
@@ -938,7 +938,7 @@ body.in-flight{overflow:hidden}
 window.addEventListener('keydown', e => {
   if (e.code === 'F9') {
     e.preventDefault();
-    location.href = '/feedback#form';
+    if (!e.repeat) document.getElementById('report-bug').click();
   }
 });
 

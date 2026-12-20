@@ -27,7 +27,7 @@ import { OriginalGameplayAudio, type GameplayVoice } from './original-audio';
 import { OriginalSpeech, type ObjectiveSpeechCue } from './original-speech';
 import { scoreFormat, OriginalCampaignMusic, type CampaignMusicState } from './original-music';
 import { OriginalStartupMenu } from './original-startup-menu';
-import { buildOriginalFeedbackContext, installFeedbackErrorCapture, installFeedbackHotkey, missionName, openFeedbackModal } from './feedback';
+import { type FeedbackContext, installFeedbackHotkey, missionName, openFeedbackModal } from './feedback';
 import { QuakeConsole, normalizeVisualPreset, type AspectMode, type ConsoleMissionEntry, type ConsoleReply, type QuakeConsoleHooks, type ScaleMode, type VisualPreset } from './quake-console';
 import { createLocalGameClient } from './original-local-client';
 import { FlightInput } from './flight-input';
@@ -60,7 +60,6 @@ if (roomFrame?.dataset.preview && location.pathname === '/mc2/') {
   for (const key of ['preview', 'flightUrl', 'visualPack', 'mapType']) delete roomFrame.dataset[key];
 }
 
-const recentFeedbackErrors = installFeedbackErrorCapture();
 const API = '/original-api';
 const launchParams = new URLSearchParams(location.search);
 const localRuntime = staticCampaign || launchParams.get('runtime') === 'wasm';
@@ -439,12 +438,10 @@ let lastFeedbackError: string | null = null;
 let lastFeedbackLevel: string | null = null;
 let lastFeedbackPhase: string | null = null;
 let lastFeedbackTick: bigint | null = null;
-let lastFeedbackAssetRevision: number | null = null;
 
-function rememberFeedbackMission(level: unknown, phase: unknown, revision: unknown): void {
+function rememberFeedbackMission(level: unknown, phase: unknown): void {
   if (typeof level === 'string' && level) lastFeedbackLevel = level;
   if (typeof phase === 'string' && phase) lastFeedbackPhase = phase;
-  if (typeof revision === 'number') lastFeedbackAssetRevision = revision;
 }
 
 function refreshFeedbackStatus(): Promise<BridgeStatus | null> {
@@ -452,23 +449,22 @@ function refreshFeedbackStatus(): Promise<BridgeStatus | null> {
   return feedbackStatusRefresh;
 }
 
-async function feedbackContext() {
-  await refreshFeedbackStatus();
+function feedbackContext(): FeedbackContext {
+  const coop = activeCoop ?? latestFeedbackStatus?.coop;
   return {
-    ...buildOriginalFeedbackContext(latestFeedbackStatus, {
-      level_id: lastFeedbackLevel,
-      phase: lastFeedbackPhase,
-      tick: lastFeedbackTick,
-      asset_revision: lastFeedbackAssetRevision,
-      error: lastFeedbackError,
-    }, activeVisualPreset, location),
-    runtime: localRuntime ? 'wasm' : 'server',
-    recent_errors: recentFeedbackErrors(),
-    last_wingman_order: lastLocalPing,
+    runtime: localRuntime ? 'WASM' : hubCampaign ? 'Hosted' : 'Local server',
+    mode: isSoloLaunch ? 'Solo' : coop?.mode === 'pvp' ? 'PvP' : hasCoopSlot ? 'Co-op'
+      : staticCampaign && !owner ? 'Demo' : 'Campaign',
+    level: lastFeedbackLevel,
+    phase: lastFeedbackPhase,
+    tick: lastFeedbackTick,
+    visual: activeVisualPreset,
+    players: coop?.human_count ?? coop?.player_count,
+    error: Boolean(lastFeedbackError || latestFeedbackStatus?.error),
   };
 }
 let restoreNativeAfterFeedback = false;
-function captureOriginalScreenshot(): string | null {
+function captureOriginalScreenshot(): HTMLCanvasElement | null {
   try {
     const hasNativeMenu = !nativeCanvas.hidden && nativeCanvas.width > 0 && nativeCanvas.height > 0;
     let hasGameFrame = false;
@@ -481,11 +477,11 @@ function captureOriginalScreenshot(): string | null {
     }
     if (!hasGameFrame && !hasNativeMenu) return null;
 
-    const maxWidth = 1280;
+    // Bound both dimensions, including portrait displays, before encoding PNG.
     let outW: number;
     let outH: number;
     if (hasGameFrame) {
-      const scale = canvas.width > maxWidth ? maxWidth / canvas.width : 1;
+      const scale = Math.min(1, 1600 / Math.max(canvas.width, canvas.height));
       outW = Math.max(1, Math.round(canvas.width * scale));
       outH = Math.max(1, Math.round(canvas.height * scale));
     } else {
@@ -523,14 +519,12 @@ function captureOriginalScreenshot(): string | null {
       ctx.drawImage(nativeCanvas, dx, dy, drawW, drawH);
     }
 
-    const dataUrl = out.toDataURL('image/jpeg', 0.82);
-    return dataUrl.startsWith('data:image/') ? dataUrl : null;
+    return out;
   } catch {
     return null;
   }
 }
 const feedbackOptions = {
-  endpoint: document.documentElement.hasAttribute('data-standalone') ? '/api/feedback' : undefined,
   captureScreenshot: captureOriginalScreenshot,
   onOpen: () => {
     clearInput(); clearMenuKeys(); intentionalUnlock = document.pointerLockElement === canvas;
@@ -552,7 +546,7 @@ const consoleAiCommand: QuakeConsoleHooks['command'] = async request => {
   if (execute && (words[0] === 'bug' || words[0] === 'feedback')) {
     const description = request.line.trim().replace(/^\S+\s*/, '');
     openFeedbackModal(feedbackContext(), { ...feedbackOptions, description });
-    return { message: 'Feedback reporter opened.' };
+    return { message: 'Review the draft on GitHub to file it.' };
   }
   if (execute && words[0] === 'aspect') {
     const arg = words[1];
@@ -701,7 +695,7 @@ const quakeConsole = new QuakeConsole({
   },
 });
 const reportButton = document.createElement('button');
-reportButton.type = 'button'; reportButton.textContent = 'Report a bug'; reportButton.title = 'Open playtest feedback reporter (F9)';
+reportButton.type = 'button'; reportButton.textContent = 'Report a bug'; reportButton.title = 'Open a draft on GitHub in a new tab (F9)';
 reportButton.addEventListener('click', () => openFeedbackModal(feedbackContext(), feedbackOptions));
 (document.querySelector('#quake-console .qc-group-tools') ?? document.querySelector('#quake-console .qc-actions'))?.append(reportButton);
 const recorder = flightMix && reportButton.parentElement
@@ -1136,7 +1130,7 @@ async function readStatus(timeout = localRuntime ? 180000 : 10000): Promise<Brid
   if (request > cachedFeedbackStatusRequest) {
     cachedFeedbackStatusRequest = request;
     latestFeedbackStatus = status;
-    rememberFeedbackMission(status.level_id, status.phase, status.asset_revision);
+    rememberFeedbackMission(status.level_id, status.phase);
   }
   return status;
 }
@@ -1407,7 +1401,7 @@ function post(path: string, fields: Record<string, unknown>): Promise<Record<str
       }
       catch (error) { networkError = error; continue; }
       const value = await responseJson<Record<string, unknown>>(response);
-      rememberFeedbackMission(value.level_id, value.phase, value.asset_revision);
+      rememberFeedbackMission(value.level_id, value.phase);
       inputSequence++; return value;
     }
     throw networkError ?? new Error('The local game connection was lost');
@@ -1900,7 +1894,7 @@ async function pollFrame(forceNative = false): Promise<void> {
       return;
     }
     lastFeedbackTick = frame.tick;
-    rememberFeedbackMission(loadedLevelId, campaignPhase ?? (state.paused ? 'paused' : 'playing'), state.asset_revision);
+    rememberFeedbackMission(loadedLevelId, campaignPhase ?? (state.paused ? 'paused' : 'playing'));
     updateCoopPill(state.coop !== undefined ? state.coop : undefined, playing && !state.paused);
     const session = `${frame.runtimeGeneration}:${frame.sessionGeneration}:${state.asset_revision ?? 0}`;
     const player = { targetX: state.player_pose.x, targetY: state.player_pose.y };
@@ -2817,7 +2811,7 @@ window.addEventListener('keydown', event => {
     if (!event.repeat && !busy) void control(playing ? 'pause' : 'resume');
     return;
   }
-  if (!playing && !['F5','F9'].includes(event.code)) return;
+  if (!playing && event.code !== 'F5') return;
   if (!modernRequested && event.code === 'Backspace') {
     event.preventDefault();
     if (!event.repeat && playing && !nativeMenus.spells_open) { queuedFullStops = Math.min(4, queuedFullStops + 1); requestInputFlush(true); }
@@ -2828,7 +2822,7 @@ window.addEventListener('keydown', event => {
   gameplayAudio.activate();
   const mapKey = modernRequested ? event.code === 'Tab' || event.code === configuredMapCode : sourceMapKey(event.code, configuredMapCode);
   if (mapKey || (!modernRequested && configuredKeys.slice(5, 10).includes(event.code)) ||
-      ['Space','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Escape','F5','F9','AltLeft','AltRight'].includes(event.code)) event.preventDefault();
+      ['Space','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Escape','F5','AltLeft','AltRight'].includes(event.code)) event.preventDefault();
   if (mapKey && mapGestureAdmitted({ mapOpen: nativeMenus.map_open, spellsOpen: nativeMenus.spells_open,
     controlHeld: modifiers.spells, cycleHeld: modifiers.next || modifiers.previous })) {
     if (!event.repeat && !busy) void control('map');
@@ -2849,7 +2843,6 @@ window.addEventListener('keydown', event => {
   else if (immediateInput) requestInputFlush(true);
   informationHeld = modifiers.information; syncPlayerInformation();
   if (modernRequested && !isCoop && !activeCoop && event.code === 'F5') void control('save');
-  if (!isCoop && !activeCoop && !localRuntime && event.code === 'F9') void control('load');
 });
 window.addEventListener('keyup', event => {
   if (event.code === 'KeyF') finishSmartPing('keyboard', performance.now());

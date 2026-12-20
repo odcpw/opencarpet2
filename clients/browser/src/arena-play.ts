@@ -2,7 +2,7 @@ import { route } from './gates';
 import { flight } from './gates-flight';
 import { scatter, islands, sunGate, weaveCarpet } from './gates-landscape';
 import './gates-flight.css';
-import { encodeCanvasScreenshot, installFeedbackHotkey } from "./feedback";
+import { installFeedbackHotkey } from "./feedback";
 import * as THREE from 'three';
 import { decodePngRgba, sliceTileGridToArray, sha256HexSync } from './original-art-pack';
 import {
@@ -1167,13 +1167,14 @@ async function boot(): Promise<void> {
 
 void boot().catch(error => showMessage(`Unable to start arena: ${error instanceof Error ? error.message : String(error)}`));
 
-if (!destination) installFeedbackHotkey(
-  () => ({ surface: "wasm-arena", room: new URLSearchParams(location.search).get("room") || "solo", mode: new URLSearchParams(location.search).get("mode") || "coop", biome: new URLSearchParams(location.search).get("biome") || "0", ai_tier: new URLSearchParams(location.search).get("ai_tier") || "", wingmen: new URLSearchParams(location.search).get("wingmen") || "0", ua: navigator.userAgent }),
+installFeedbackHotkey(
+  () => ({ runtime: 'Arena', mode: solo ? 'Solo' : coop ? 'Co-op' : 'PvP', players: count,
+    level: destination ? 'gate_' + island : undefined }),
   {
     captureScreenshot: () => {
       if (!renderer || !canvas.width || !canvas.height) return null;
       renderer.render(scene, camera);
-      return encodeCanvasScreenshot(canvas);
+      return canvas;
     },
   },
 );

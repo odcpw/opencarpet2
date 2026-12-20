@@ -49,7 +49,7 @@ There is no Developer ID, notarization or Windows publisher signature.
 
 Before public release, test each ZIP on its native OS with a clean account.
 Check the start menu or Applications launch, source import, verification,
-a browser flight, an SDL flight, a saved slot, a local report and a restart.
+a browser flight, an SDL flight, a saved slot, a GitHub issue draft and a restart.
 The Windows checks under Wine and the Mac package checks are supplementary.
 
 ## Private hosting checks
@@ -85,15 +85,16 @@ browser bridge verifies all 30 network resets through the native loader
 without opening a server. The installer runs the first four turns of all 30 missions and checks
 the title, audio, HUD and save/load with a temporary desktop profile.
 A successful install switches a single `current` pointer, a text file on
-Windows and a symbolic link on macOS and Linux. The report spool and browser and desktop profiles live
+Windows and a symbolic link on macOS and Linux. Local drafts and browser and desktop profiles live
 outside each campaign generation. A session lock excludes concurrent
 reinstalls, checks, and play. A hard power loss can leave an unused
 `.install-*` directory without changing the active campaign.
 
 The local HTTP process serves built browser files and the Python bridge to
 the Rust player on 127.0.0.1. It checks Host, Origin and the controller cookie
-for reports. The launcher waits for the actual runtime to report ready
-before opening the browser. There is no public lobby or report upload.
+for legacy local reports. The launcher waits for the actual runtime to report ready
+before opening the browser. F9 opens a prefilled GitHub issue in a separate tab.
+The player reviews and publishes it on GitHub.
 
 ## Testing
 

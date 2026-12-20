@@ -1,4 +1,5 @@
 //! Local console presentation shared by both SDL game players.
+mod report;
 use crate::gfx::{FrameBuf, pack_rgba};
 use crate::sdl::{self, Event};
 use sim_ai_policy::{AiModManifest, SquadOrder};
@@ -19,6 +20,7 @@ pub struct QuakeConsole {
     ping_session: Option<(u64, u64)>,
     ping_target: Option<(i32, i32)>,
     ping: Option<(SquadOrder, i32, i32)>,
+    report: report::Report,
     active_visual: String,
     active_pack_label: String,
 }
@@ -51,12 +53,19 @@ impl QuakeConsole {
             ping_session: None,
             ping_target: None,
             ping: None,
+            report: report::Report::default(),
             active_visual: "classic".into(),
             active_pack_label: "vanilla".into(),
         };
         console.print(Ok(
-            "Type help. Click buttons or type visual classic|hd2x|1080p|vga, god, boot.".into(),
+            "Type help for commands. Type bug to open a public issue draft on GitHub.".into(),
         ));
+        console
+    }
+
+    pub fn for_sample() -> Self {
+        let mut console = Self::new();
+        console.report.engine_sample = true;
         console
     }
 
@@ -72,7 +81,7 @@ impl QuakeConsole {
         self.ai = Some((choice, manifest));
     }
 
-    pub fn update_ping_context(&mut self, runtime: &mut crate::sim::Runtime, read_target: bool) {
+    pub fn update_context(&mut self, runtime: &mut crate::sim::Runtime, read_target: bool) {
         let session = runtime
             .session_counters()
             .map(|(generation, _)| (runtime.outer_generation(), generation));
@@ -81,6 +90,9 @@ impl QuakeConsole {
             self.ping_session = session;
         }
         if read_target {
+            self.report.level = runtime.active_level_id();
+            self.report.phase = runtime.mode().into();
+            self.report.tick = runtime.session_counters().map(|(_, tick)| tick);
             self.ping_target = runtime
                 .read_observation()
                 .map(|view| (view.player_x, view.player_y));
@@ -178,6 +190,12 @@ impl QuakeConsole {
                 }
             }
             Event::KeyDown { scancode, .. } => match *scancode {
+                sdl::SC_F9 if !self.report.engine_sample => {
+                    if matches!(event, Event::KeyDown { repeat: false, .. }) {
+                        self.open = true;
+                        return self.submit("bug");
+                    }
+                }
                 sdl::SC_ESCAPE => self.open = false,
                 sdl::SC_BACKSPACE => {
                     self.prompt.pop();
@@ -268,12 +286,7 @@ impl QuakeConsole {
                 let message = line
                     .split_once(char::is_whitespace)
                     .map_or("", |(_, message)| message.trim());
-                if message.is_empty() {
-                    self.print(Err("Usage: bug <message>".into()));
-                } else {
-                    let result = self.save_feedback(message);
-                    self.print(result);
-                }
+                self.print(self.report.open(&self.active_visual, message));
                 return None;
             }
             ["status" | "ai_status"] => {
@@ -313,40 +326,6 @@ impl QuakeConsole {
         None
     }
 
-    fn save_feedback(&self, message: &str) -> Result<String, String> {
-        use std::io::Write;
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_err(|e| e.to_string())?;
-        let id = format!("fb-desktop-{}-{}", now.as_nanos(), std::process::id());
-        let title: String = message.chars().take(200).collect();
-        let ai = self.ai.as_ref().map(|(choice, manifest)| {
-            serde_json::json!({
-                "wingmen": choice.wingmen,
-                "tier": format!("{:?}", choice.tier),
-                "mod": manifest.as_ref().map(|m| &m.name),
-            })
-        });
-        let report = serde_json::json!({"id":id, "timestamp_unix":now.as_secs(), "source":"desktop",
-            "author":"player", "category":"bug", "title":title, "description":message,
-            "context":{"visual":self.active_visual,"pack":self.active_pack_label,"ai":ai,
-                "last_wingman_order":self.ping.map(|(order,x,y)| serde_json::json!({"order":order_label(order),"x":x,"y":y}))}});
-        let directory = std::env::var_os("MC2_FEEDBACK_DIR")
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| "private/playtest-feedback".into());
-        std::fs::create_dir_all(&directory).map_err(|e| format!("Could not save feedback: {e}"))?;
-        let mut file = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(directory.join("feedback.jsonl"))
-            .map_err(|e| format!("Could not save feedback: {e}"))?;
-        let mut bytes = serde_json::to_vec(&report).map_err(|e| e.to_string())?;
-        bytes.push(b'\n');
-        file.write_all(&bytes)
-            .map_err(|e| format!("Could not save feedback: {e}"))?;
-        Ok(format!("Feedback saved as {id}"))
-    }
-
     pub fn command_line(&self) -> &str {
         &self.line
     }
@@ -374,9 +353,10 @@ impl QuakeConsole {
         self.panel.clear(pack_rgba(22, 18, 15, 255));
         self.panel.draw_rect_outline(0, 0, 640, 320, gold);
         let header = format!(
-            "CONSOLE (F10/~/?)  ACTIVE: {} [{}]   ESC CLOSE",
+            "CONSOLE (F10/~/?)  {} [{}]   ESC CLOSE   {}",
             self.active_visual.to_uppercase(),
-            self.active_pack_label
+            self.active_pack_label,
+            if self.report.engine_sample { "BUG: GITHUB" } else { "F9: REPORT A BUG" }
         );
         self.panel.draw_tiny_text(&header, 8, 6, gold);
         for (index, label) in VISUALS

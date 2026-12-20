@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import endurance from './flight-endurance.cjs';
 import gestures from './flight-gestures.cjs';
+import { checkReport } from './issue-draft.cjs';
 import machines from './flight-machines.cjs';
 import { chromium } from '@playwright/test';
 
@@ -33,6 +34,7 @@ try {
   }
   assert.equal(await host.getAttribute('#tab-coop', 'aria-selected'), 'true');
   assert.equal(await host.isChecked('#pvp-type-room'), true);
+  if (process.env.CHECK_REPORT === '1') await checkReport(host, host, 'Multiplayer lobby');
   const rematch = process.env.MC2_TEST_REMATCH === '1';
   const first = await round(group, seconds, rematch);
   if (rematch) {
@@ -203,6 +205,10 @@ async function round(group, seconds, returnToHub) {
   }
   const guestFrame = games[1];
   assert.match(await guestFrame.locator('#coop-status-pill').innerText(), arena ? /^PvP/ : /^Co-op/);
+  if (process.env.CHECK_REPORT === '1') {
+    await checkReport(players[1], guestFrame, arena ? 'PvP' : 'Co-op', 'menu');
+    await checkReport(host, games[0], arena ? 'PvP' : 'Co-op', 'bug');
+  }
   const menu = guestFrame.locator('#quake-console');
   await guestFrame.locator('body').press('F10');
   await menu.locator('.qc-group-gfx').waitFor();
