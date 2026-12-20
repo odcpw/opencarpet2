@@ -10,6 +10,8 @@ use std::collections::VecDeque;
 
 pub struct QuakeConsole {
     pub open: bool,
+    help_open: bool,
+    inverted: bool,
     prompt: String,
     log: VecDeque<(String, bool)>,
     history: VecDeque<String>,
@@ -31,6 +33,8 @@ pub struct QuakeConsole {
     active_pack_label: String,
 }
 
+const INVERT_X: i32 = 440;
+const HELP_X: i32 = 570;
 const VISUALS: [&str; 4] = ["classic", "hd2x", "1080p", "vga"];
 const AI_COMMANDS: &[&str] = &[
     "bug",
@@ -47,6 +51,8 @@ impl QuakeConsole {
     pub fn new() -> Self {
         let mut console = Self {
             open: false,
+            help_open: false,
+            inverted: false,
             prompt: String::new(),
             log: VecDeque::new(),
             history: VecDeque::new(),
@@ -91,7 +97,8 @@ impl QuakeConsole {
         self.ai = Some((choice, manifest));
     }
 
-    pub fn update_context(&mut self, runtime: &mut crate::sim::Runtime, read_target: bool) {
+    fn update_context(&mut self, runtime: &mut crate::sim::Runtime, read_target: bool) {
+        self.inverted = runtime.preferences_ref().invert_mouse;
         let session = runtime
             .session_counters()
             .map(|(generation, _)| (runtime.outer_generation(), generation));
@@ -186,6 +193,32 @@ impl QuakeConsole {
         ) || matches!(event, Event::TextInput(text) if text == "?")
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn handle_campaign(
+        &mut self,
+        event: &Event,
+        missions: &[(&str, &str)],
+        runtime: &mut crate::sim::Runtime,
+    ) -> Option<ConsoleCommand> {
+        self.update_context(runtime, matches!(event, Event::KeyDown {
+            scancode: sdl::SC_RETURN | sdl::SC_F9, ..
+        }));
+        if self.open && !self.reporting() && !self.help_open
+            && matches!(*event, Event::MouseDown { button: 1, x, y: 1..=16 }
+                if (INVERT_X..HELP_X-4).contains(&x))
+        {
+            let result = runtime.preferences_cmd(&serde_json::json!({
+                "operation": "set_mouse_inversion", "inverted": !self.inverted,
+            }));
+            self.inverted = runtime.preferences_ref().invert_mouse;
+            if let Err(message) = result {
+                self.print(Err(message));
+            }
+            return None;
+        }
+        self.handle(event, missions)
+    }
+
     pub fn handle(&mut self, event: &Event, missions: &[(&str, &str)]) -> Option<ConsoleCommand> {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(review) = &mut self.review {
@@ -201,8 +234,27 @@ impl QuakeConsole {
         if Self::is_toggle(event) {
             if !matches!(event, Event::KeyDown { repeat: true, .. }) {
                 self.open = !self.open;
+                self.help_open = false;
             }
             return None;
+        }
+        if !self.report.engine_sample && self.open {
+            if matches!(*event, Event::KeyDown { scancode: sdl::SC_F1, repeat: false, .. }
+                | Event::MouseDown { button: 1, x: HELP_X..=631, y: 1..=16 })
+            {
+                self.help_open = !self.help_open;
+                return None;
+            }
+            if self.help_open {
+                if matches!(event, Event::KeyDown { scancode: sdl::SC_ESCAPE, .. }) {
+                    self.help_open = false;
+                    return None;
+                }
+                if !matches!(event, Event::KeyDown { scancode: sdl::SC_F9, .. }) {
+                    return None;
+                }
+                self.help_open = false;
+            }
         }
         match event {
             Event::TextInput(text) if text != "`" && text != "~" => {
@@ -391,11 +443,23 @@ impl QuakeConsole {
             return;
         }
         let header = format!(
-            "CONSOLE (F10/~/?)  {} [{}]   ESC CLOSE   {}",
+            "CONSOLE (F10/~/?)  {} [{:.13}]   ESC CLOSE   {}",
             self.active_visual.to_uppercase(),
             self.active_pack_label,
             if self.report.engine_sample { "BUG: GITHUB" } else { "F9: REPORT A BUG" }
         );
+        if !self.report.engine_sample {
+            self.panel.fill_rect(HELP_X, 2, 62, 14, 92, 65, 35, 255);
+            self.panel.draw_tiny_text(if self.help_open { "Back" } else { "Help F1" }, HELP_X + 9, 5, gold);
+            if self.help_open {
+                self.draw_help(gold, cream);
+                self.blit_panel(frame);
+                return;
+            }
+            self.panel.fill_rect(INVERT_X, 2, HELP_X - INVERT_X - 4, 14, 63, 48, 34, 255);
+            let status = if self.inverted { "Invert mouse: on" } else { "Invert mouse: off" };
+            self.panel.draw_tiny_text(status, INVERT_X + 10, 5, cream);
+        }
         self.panel.draw_tiny_text(&header, 8, 6, gold);
         for (index, label) in VISUALS
             .into_iter()
@@ -453,6 +517,21 @@ impl QuakeConsole {
         self.panel
             .draw_tiny_text(&format!("> {tail}_"), 10, 305, gold);
         self.blit_panel(frame);
+    }
+
+    fn draw_help(&mut self, gold: u32, cream: u32) {
+        self.panel.draw_tiny_text("Flight guide    Default controls    Tab opens the map", 12, 6, gold);
+        let mut y = 35;
+        let mut guide = include_str!("console/flight-guide.txt").lines().filter(|line| !line.is_empty());
+        while let (Some(title), Some(body)) = (guide.next(), guide.next()) {
+            self.panel.draw_tiny_text(title, 12, y, gold);
+            for line in crate::gfx::wrap_framed_text(body, 6, 526, false) {
+                self.panel.draw_tiny_text(&line, 97, y, cream);
+                y += 12;
+            }
+            y += 14;
+        }
+        self.panel.draw_tiny_text("Esc returns to controls", 12, 299, gold);
     }
 
     fn blit_panel(&self, frame: &mut FrameBuf) {
@@ -522,4 +601,28 @@ pub fn runtime_command(handle: u64, generation: u64, line: &str) -> Result<Strin
         .as_str()
         .map(str::to_owned)
         .ok_or("Missing console response".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn flight_guide_consumes_clicks_and_keys_until_back() {
+        let mut menu = QuakeConsole::new();
+        let key = |scancode| Event::KeyDown { scancode, keycode: 0, repeat: false };
+        let click = |x, y| Event::MouseDown { button: 1, x, y };
+        menu.handle(&Event::TextInput("?".into()), &[]);
+        menu.handle(&click(600, 8), &[]);
+        assert!(menu.help_open);
+        assert!(menu.handle(&click(520, 26), &[]).is_none());
+        menu.handle(&Event::TextInput("win".into()), &[]);
+        assert!(menu.prompt.is_empty());
+        menu.handle(&key(sdl::SC_ESCAPE), &[]);
+        assert!(menu.open && !menu.help_open);
+        menu.handle(&key(sdl::SC_F1), &[]);
+        assert!(menu.help_open);
+        menu.handle(&key(sdl::SC_F10), &[]);
+        assert!(!menu.open && !menu.help_open);
+    }
 }

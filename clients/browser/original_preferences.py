@@ -18,8 +18,12 @@ def save_browser_settings(native, changes):
     if not isinstance(changes, dict) or not changes or not changes.keys() <= BROWSER_SETTINGS:
         raise ValueError("invalid browser settings")
     identity = native.identity_value
-    preferences = {**identity["player_preferences"]["preferences"], **changes}
-    payload = json.dumps({"operation": "apply", "preferences": preferences}).encode()
+    if changes.keys() == {"invert_mouse"}:
+        command = {"operation": "set_mouse_inversion", "inverted": changes["invert_mouse"]}
+    else:
+        preferences = {**identity["player_preferences"]["preferences"], **changes}
+        command = {"operation": "apply", "preferences": preferences}
+    payload = json.dumps(command).encode()
     native.check(native.lib.mc_game_runtime_preferences_command_json_v1(
         native.handle, int(identity["generation"]), payload, len(payload)), "save settings")
     native.identity_value = native.identity()

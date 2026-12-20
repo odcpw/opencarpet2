@@ -2,7 +2,7 @@
 
 Fly Bullfrog’s *Magic Carpet II* in your browser or on your desktop. OpenCarpet2 is an independent tribute built with [CarpetEngine](https://github.com/odcpw/carpetengine).
 
-**[Play now](https://opencarpet2.fly/play/)** · [Multiplayer and trailer](https://opencarpet2.fly/) · [Desktop downloads](https://github.com/odcpw/opencarpet2/releases/tag/v0.1.11) · [Explore Living World](https://opencarpet2.fly/#biomes) · [Player guide](tools/launcher/PLAY.md)
+**[Play now](https://opencarpet2.fly/play/)** · [Multiplayer and trailer](https://opencarpet2.fly/) · [Desktop downloads](https://github.com/odcpw/opencarpet2/releases/tag/v0.1.12) · [Explore Living World](https://opencarpet2.fly/#biomes) · [Player guide](tools/launcher/PLAY.md)
 
 ## I bought the magazine for *TIE Fighter*
 

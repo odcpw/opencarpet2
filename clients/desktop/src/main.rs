@@ -873,7 +873,6 @@ fn run(args: &[String], manifest: &manifest::ResolvedManifest, pack: Option<&str
             {
                 let missions: Vec<_> = assets.missions.iter().map(|mission| (mission.name.as_str(), mission.level_id.as_str())).collect();
                 let was_open = console.open;
-                console.update_context(&mut rt, matches!(ev, Event::KeyDown { scancode: sdl::SC_RETURN | sdl::SC_F9, .. }));
                 let console_ev = match &ev {
                     Event::MouseDown { button, x, y } if fb.width > 0 && fb.height > 0 => {
                         let logical_h = if fb.height * 4 < fb.width * 3 { 400 } else { 480 };
@@ -883,7 +882,7 @@ fn run(args: &[String], manifest: &manifest::ResolvedManifest, pack: Option<&str
                     }
                     other => other.clone(),
                 };
-                if let Some(command) = console.handle(&console_ev, &missions) {
+                if let Some(command) = console.handle_campaign(&console_ev, &missions, &mut rt) {
                     use sim_core::game_session::console::ConsoleCommand;
                     match command {
                         ConsoleCommand::Boot => return Ok(PlayerExit::Boot),

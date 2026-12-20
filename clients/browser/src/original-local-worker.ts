@@ -57,7 +57,7 @@ async function open(base?: string, filesFromDisc?: OwnerFiles): Promise<Original
   const bootstrap = Promise.all([
     filesFromDisc ? filesFromDisc.catalog.inputs : read(root + 'mission.json', response => response.json() as Promise<MissionInputs>),
     filesFromDisc ? installedFiles(filesFromDisc, get) : read(root + 'mission-files.gz', unpack),
-    // The previous cached module cannot write audio preferences under WASI.
+    // The cache key changes when the presenter gains a new preferences command.
     base ? read(wasmPath, response => WebAssembly.compileStreaming(decompress(response)))
       : get(root + 'sim_capi.wasm').then(response => WebAssembly.compileStreaming(response)),
     base ? new Map<number, number>() : textures(root),

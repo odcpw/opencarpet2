@@ -102,7 +102,11 @@ Leave it off to hold your aim through a spell change.
 
 ## Flight menu
 
-In the browser player, press **F10** for **Controls**. Choose your graphics,
+Press **?** or **F10** and choose **Help** for a short guide to flying,
+spells, gathering mana, enemies and respawning. **Invert mouse** reverses
+vertical steering in flight. In multiplayer each pilot sets it independently.
+
+In the browser player, open **Controls** to choose your graphics,
 aspect ratio and resolution here. Solo play also offers cheats. Press the
 backtick key to open **Console** directly. Pick missions on the campaign map.
 In a shared game the other pilots keep flying while your menu is open.

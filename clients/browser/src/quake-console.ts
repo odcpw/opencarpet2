@@ -54,6 +54,8 @@ export interface ConsoleReply {
 
 export interface QuakeConsoleHooks {
   multiplayer?: boolean;
+  guide?: string;
+  mouse?: { inverted: () => boolean; setInverted: (value: boolean) => Promise<void> };
   getMissions: () => ConsoleMissionEntry[] | Promise<ConsoleMissionEntry[]>;
   warpToLevel: (levelId: string) => Promise<void>;
   setVisual?: (mode: VisualPreset) => Promise<void>;
@@ -87,11 +89,13 @@ export class QuakeConsole {
         <strong class="qc-title">Flight menu</strong>
         <nav aria-label="Flight menu sections">
           <button type="button" data-section="display">Controls</button>
+          <button type="button" data-section="help">Help</button>
           <button type="button" data-section="console">Console</button>
         </nav>
         <button class="qc-close" aria-label="Close flight menu" title="Close (Esc)" type="button">×</button>
       </div>
       <div class="qc-actions"></div>
+      <dl class="qc-help"></dl>
       <div class="qc-log" role="log"></div>
       <form class="qc-prompt"><label for="qc-input">›</label>
         <input id="qc-input" aria-label="Console command" spellcheck="false" autocomplete="off" placeholder="Type help for commands">
@@ -104,6 +108,15 @@ export class QuakeConsole {
     this.root.querySelector('.qc-close')?.addEventListener('click', () => this.toggle(false));
     for (const button of this.root.querySelectorAll<HTMLButtonElement>('button[data-section]')) {
       button.addEventListener('click', () => this.selectSection(button.dataset.section!));
+    }
+    const help = this.root.querySelector('.qc-help')!;
+    for (const entry of hooks.guide?.trim().split(/\r?\n\r?\n/) ?? []) {
+      const [title, text] = entry.split(/\r?\n/);
+      const heading = document.createElement('dt');
+      const description = document.createElement('dd');
+      heading.textContent = title!;
+      description.textContent = text!;
+      help.append(heading, description);
     }
     const toolbar = this.root.querySelector('.qc-actions')!;
     const addGroup = (label: string, className: string, items: readonly { title: string; command: string; tip?: string }[]) => {
@@ -148,6 +161,25 @@ export class QuakeConsole {
         ]);
       }
     }
+    if (hooks.mouse) {
+      const mouse = hooks.mouse;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.qc = 'invert';
+      button.title = 'Reverse vertical flight steering';
+      button.addEventListener('click', async () => {
+        button.disabled = true;
+        try {
+          await mouse.setInverted(!mouse.inverted());
+          this.syncActiveButtons();
+        } catch (error) {
+          this.print(String(error), true);
+        } finally {
+          button.disabled = false;
+        }
+      });
+      addGroup('Flight', 'qc-group-flight', []).append(button);
+    }
     if (!hooks.multiplayer) addGroup('Cheats', 'qc-group-cheats', [
       { title: 'God mode', command: 'god', tip: 'Toggle invincibility' },
       { title: 'All spells', command: 'give all', tip: 'Unlock all spells' },
@@ -173,8 +205,10 @@ export class QuakeConsole {
       const cmd = button.dataset.qc ?? '';
       const cmdVisual = cmd.startsWith('visual ') ? normalizeVisualPreset(cmd.slice(7)) : null;
       const active =
+        (cmd === 'invert' && !!this.hooks.mouse?.inverted()) ||
         (normalizedActive !== null && cmdVisual !== null && cmdVisual === normalizedActive) ||
         (display !== undefined && (cmd === `aspect ${display.aspect}` || cmd === `scale ${display.scale}`));
+      if (cmd === 'invert') button.textContent = active ? 'Invert mouse · On' : 'Invert mouse · Off';
       button.dataset.active = active ? 'true' : 'false';
       button.setAttribute('aria-pressed', active ? 'true' : 'false');
     }
@@ -184,6 +218,7 @@ export class QuakeConsole {
 
   private selectSection(section: string): void {
     this.root.dataset.section = section;
+    this.root.scrollTop = 0;
     for (const button of this.root.querySelectorAll<HTMLButtonElement>('button[data-section]')) {
       button.setAttribute('aria-pressed', String(button.dataset.section === section));
     }
@@ -192,6 +227,7 @@ export class QuakeConsole {
       note.classList.remove('qc-error');
       note.textContent = section === 'console' ? 'Tab completes · ↑ ↓ history · Esc returns to flight'
         : this.hooks.multiplayer ? 'The match continues while this menu is open.'
+        : section === 'help' ? 'Default controls · Tab opens the map · Esc returns to the game'
         : 'F9 reports a bug · Esc returns to flight';
     }
     if (section === 'console') this.input.focus();

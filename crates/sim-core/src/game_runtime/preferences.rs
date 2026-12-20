@@ -261,6 +261,7 @@ fn optional_locale<'de, D: serde::Deserializer<'de>>(
 #[derive(Debug, Deserialize)]
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PreferencesCommand {
+    SetMouseInversion { inverted: bool },
     SourceGraphics {
         #[serde(deserialize_with="deserialize_brightness_guard")]
         session_guard:sim_session::SessionGuard,
@@ -524,6 +525,16 @@ impl PreferenceStore {
 
     pub fn command(&mut self, command: PreferencesCommand) -> Result<PreferencesSnapshot, String> {
         match command {
+            PreferencesCommand::SetMouseInversion { inverted } => {
+                if self.audio_preview.is_some() {
+                    return Err("finish editing audio settings first".into());
+                }
+                let mut preferences = self.current.clone();
+                preferences.invert_mouse = inverted;
+                self.write_profile(&preferences)?;
+                self.current = preferences;
+                self.load_status = "saved".into();
+            }
             PreferencesCommand::SourceGraphics {..}=>return Err("source graphics requires a guarded active campaign".into()),
             PreferencesCommand::SourceHelpMode { .. } => return Err("source help mode requires a guarded active campaign".into()),
             PreferencesCommand::SourceFlightAssistance { .. } => return Err("source flight assistance requires a guarded active campaign".into()),
@@ -793,8 +804,8 @@ impl<B: super::GameSessionBackend> super::GameRuntime<B> {
     pub fn selected_locale_binding(&self) -> Option<Arc<InstalledLocaleBinding>> {
         self.player_preferences.locale.as_ref().map(Arc::clone)
     }
-    /// Preferences remain editable only at a frontend boundary. Apply does
-    /// not mutate a gameplay generation, its definition or any replay/save.
+    /// Full preference drafts require a frontend boundary. A pilot may change
+    /// mouse direction in flight without replacing any session state.
     pub fn preferences_command(
         &mut self,
         guard: super::RuntimeGuard,
@@ -806,7 +817,9 @@ impl<B: super::GameSessionBackend> super::GameRuntime<B> {
             && self
                 .session()
                 .is_none_or(|session| session.identity().tick == 0);
-        if !initial_install
+        let flight_input = matches!(&command, PreferencesCommand::SetMouseInversion { .. })
+            && self.identity().mode == super::RuntimeMode::Playing;
+        if !initial_install && !flight_input
             && !matches!(
                 self.identity().mode,
                 super::RuntimeMode::Title
@@ -1474,6 +1487,18 @@ mod tests {
         assert!(runtime.preferences_command(playing.guard(), PreferencesCommand::ResetDefaultKeysChecked {
             expected_locale_binding: expected.clone(),
         }).is_err());
+        assert_eq!(runtime.identity(), playing);
+        assert_eq!(fs::read(&path).unwrap(), before_bytes);
+        let mut inverted = playing.player_preferences.preferences.clone();
+        inverted.invert_mouse = !inverted.invert_mouse;
+        assert!(runtime.preferences_command(playing.guard(), PreferencesCommand::Apply {
+            preferences: inverted.clone(),
+        }).is_err(), "full drafts remain blocked in flight");
+        let command = |inverted| PreferencesCommand::SetMouseInversion { inverted };
+        runtime.preferences_command(playing.guard(), command(inverted.invert_mouse)).unwrap();
+        assert_eq!(runtime.identity().player_preferences.preferences, inverted);
+        assert_eq!(serde_json::from_slice::<PlayerPreferences>(&fs::read(&path).unwrap()).unwrap(), inverted);
+        runtime.preferences_command(playing.guard(), command(!inverted.invert_mouse)).unwrap();
         assert_eq!(runtime.identity(), playing);
         assert_eq!(fs::read(&path).unwrap(), before_bytes);
         let nested = runtime.session().unwrap().identity().guard();

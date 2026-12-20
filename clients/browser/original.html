@@ -56,7 +56,8 @@
       scrollbar-color:#ac8f5a #081922;
     }
     #quake-console[hidden],#quake-console:not([data-section="console"]) :is(.qc-log,.qc-prompt),
-    #quake-console[data-section="console"] .qc-actions,.qc-group-tools:has(.qc-label:only-child) {display:none}
+    #quake-console:not([data-section="help"]) .qc-help,
+    #quake-console:not([data-section="display"]) .qc-actions,.qc-group-tools:has(.qc-label:only-child) {display:none}
     .qc-bar,.qc-bar nav,.qc-group,.qc-prompt {display:flex; align-items:center; flex-wrap:wrap; gap:6px}
     .qc-bar {padding-bottom:12px; border-bottom:1px solid #cca56873; gap:10px}
     .qc-title {font:small-caps 25px Georgia,serif; letter-spacing:.025em; color:#f8d89a; margin-right:auto}
@@ -75,6 +76,13 @@
     .qc-group-gfx,.qc-group-cheats,.qc-group-tools {margin-top:16px}
     .qc-group-cheats,.qc-group-tools {padding-top:14px; border-top:1px solid #b89c6544}
     .qc-label {width:98px; color:#d9c49f; font:16px Georgia,serif}
+    .qc-help {display:grid;grid-template-columns:98px 1fr;gap:14px 8px;margin:18px 0 0}
+    .qc-help dt {color:#f8d89a;font:18px/1.25 Georgia,serif}
+    .qc-help dd {margin:0;color:#eee8d9;text-wrap:pretty}
+    @media(max-width:540px) {
+      .qc-help {grid-template-columns:1fr;gap:4px;font-size:14px}
+      .qc-help dt:not(:first-child) {margin-top:9px}
+    }
     .qc-log,.qc-prompt {font:14px/1.5 ui-monospace,monospace}
     .qc-log {height:min(210px,36dvh); overflow:auto; margin:16px 0; color:#b6dfd5; overflow-wrap:anywhere; user-select:text}
     .qc-prompt {background:#041019; border:1px solid #a38954; padding:5px 7px 5px 11px}

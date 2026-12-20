@@ -1,0 +1,14 @@
+Flight
+W or Up speeds up. S or Down slows you down. A and D slide sideways. Steer with the mouse. Pull back to climb and push forward to dive, unless inverted. Backspace brakes and levels your carpet.
+
+Spells
+Hold Ctrl for the spell grid. Pick a spell with the left or right mouse button to equip that hand. Release Ctrl and click the same button to cast.
+
+Mana
+Spells use mana, which recharges over time. Defeated creatures and ruined buildings can leave mana spheres. Cast Possession to claim them. Cast Castle on open ground. Your balloon brings mana home so you can use stronger spells.
+
+Enemies
+Keep moving to dodge arrows from archers and fireballs from dragons. Aim ahead of flying creatures. Rival wizards compete for mana and can attack your balloon and castle.
+
+Respawning
+After you die, wait a moment and press Space. Your castle brings you back. Without one, you restart the solo mission. In co-op, an allied castle can revive you. In PvP, dying without a castle banishes you.

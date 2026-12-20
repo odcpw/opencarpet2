@@ -137,6 +137,11 @@ class NativeProfileTest(unittest.TestCase):
             self.assertTrue(persisted["invert_mouse"])
             self.assertEqual(persisted["mouse_sensitivity"], 225)
 
+            save_browser_settings(native, {"invert_mouse": False})
+            changed = self.native()
+            install_profile(changed, changed.handle, profile)
+            self.assertEqual(browser_settings(changed.identity()), {**persisted, "invert_mouse": False})
+
             # Resetting back to defaults succeeds and persists.
             save_browser_settings(native, {"keys": default_keys, "invert_mouse": False, "mouse_sensitivity": 100})
             self.assertEqual(browser_settings(native.identity_value)["keys"], default_keys)

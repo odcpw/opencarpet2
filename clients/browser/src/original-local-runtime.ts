@@ -462,11 +462,14 @@ export class OriginalLocalRuntime {
         if (code !== 0 && code !== 16) throw new Error('Could not change game speed');
         break;
       }
-      case 'save_settings':
-        this.core.send('mc_game_runtime_preferences_command_json_v1', [this.handle, this.outer], {
-          operation: 'apply', preferences: { ...this.identity.player_preferences?.preferences, ...value.preferences as Command },
-        });
+      case 'save_settings': {
+        const patch = value.preferences as Command;
+        const update = Object.keys(patch).length === 1 && typeof patch.invert_mouse === 'boolean'
+          ? { operation: 'set_mouse_inversion', inverted: patch.invert_mouse }
+          : { operation: 'apply', preferences: { ...this.identity.player_preferences?.preferences, ...patch } };
+        this.core.send('mc_game_runtime_preferences_command_json_v1', [this.handle, this.outer], update);
         break;
+      }
       case 'finish_return': case 'return_title': case 'dismiss_results': case 'select_mission': case 'start_mission':
         this.running = false;
         // The pre-rendered clip has ended or the player skipped it. Drain the

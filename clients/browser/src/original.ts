@@ -1,3 +1,4 @@
+import flightGuide from '../../desktop/src/console/flight-guide.txt?raw';
 import { primeFlightMaterials } from './tribute/flight-materials';
 import { biomeFromMapType } from './tribute/atmosphere';
 import { chooseOwner, entries, missionChanges, ownerMultiplayer } from './owner-campaign';
@@ -260,7 +261,13 @@ let lastSpellClose = -Infinity;
 let configuredMapCode: string | null = null;
 let configuredKeys: readonly (string | null)[] = [];
 let configuredNames: readonly string[] = [];
+// Each multiplayer seat owns its input. Never write a guest's choice to the
+// host profile or let a host preference replace it on each frame.
+const deviceMouse = isCoop || (localRuntime && !staticCampaign);
 let invertMouse = false;
+if (deviceMouse) {
+  try { invertMouse = localStorage.getItem('mc2-invert-mouse') === 'true'; } catch {}
+}
 let mouseSensitivity = 100;
 let draftKeys: string[] = [...DEFAULT_PREFERENCE_KEYS];
 let capturingKeySlot: number | null = null;
@@ -667,6 +674,19 @@ const quakeConsole = new QuakeConsole({
     next.searchParams.set('visual', mode);
     location.href = next.href;
   },
+  guide: flightGuide,
+  mouse: {
+    inverted: () => invertMouse,
+    async setInverted(value) {
+      if (deviceMouse) {
+        try { localStorage.setItem('mc2-invert-mouse', String(value)); } catch {}
+      } else {
+        await post('/control', {action: 'save_settings', preferences: {invert_mouse: value}});
+      }
+      invertMouse = value;
+      flightMouse.clear();
+    },
+  },
   getActiveVisual: () => activeVisualPreset,
   getDisplayState: () => ({ aspect: aspectMode, scale: scaleMode }),
   setAspect: mode => { applyAspectMode(mode); quakeConsole.syncActiveButtons(); },
@@ -878,7 +898,10 @@ function applyPreferences(prefKeys?: readonly string[], mapKey?: string | null, 
     configuredMapCode = preferenceKeyCode(mapKey);
     updateControlsHelp();
   }
-  if (typeof nextInvert === 'boolean') invertMouse = nextInvert;
+  if (!deviceMouse && typeof nextInvert === 'boolean' && invertMouse !== nextInvert) {
+    invertMouse = nextInvert;
+    if (quakeConsole.isOpen()) quakeConsole.syncActiveButtons();
+  }
   if (typeof nextSensitivity === 'number' && Number.isFinite(nextSensitivity)) {
     mouseSensitivity = Math.max(10, Math.min(400, nextSensitivity));
   }
@@ -1142,8 +1165,13 @@ function showCampaign(status: BridgeStatus, launchedFromHub = false): boolean {
   updateCoopPill(null, false);
   pingScene = null;
   lastLocalPing = null;
+  // Results, cutscenes and the campaign map all need an absolute pointer.
+  // End flight before unlocking so pointerlockchange cannot pause the next scene.
+  playing = false;
+  polling = false;
+  if (document.pointerLockElement === canvas) document.exitPointerLock();
   if (nativeMode && phase !== 'media') {
-    campaignPhase = phase; playing = false; polling = false;
+    campaignPhase = phase;
     clearMenuKeys(); clearInput(); gameplayAudio.stop(); campaignMusic.stop(); objectiveSpeech.stop();
     if (display && isGeometryDisplay(display)) display.setPlaying(false);
     if (staticCampaign && status.return_clip) {
@@ -1175,11 +1203,8 @@ function showCampaign(status: BridgeStatus, launchedFromHub = false): boolean {
   hasSave = status.has_save === true;
   hasSaveSlots = Boolean(status.save_slots?.length);
   abandonOpen = false; localAbandonOpen = false; element('abandon-dialog').hidden = true;
-  playing = false;
-  polling = false;
   clearMenuKeys(); clearInput();
   if (isGeometryDisplay(display)) display.setPlaying(false);
-  if (document.pointerLockElement === canvas) document.exitPointerLock();
   for (const id of ['controls', 'play', 'pause', 'save', 'load', 'slots', 'reset', 'speech', 'settings', 'abandon', 'menu', 'touch',
     'look-hint', 'hint', 'retry', 'campaign-intro', 'campaign-title', 'campaign-unlock-all']) element(id).hidden = true;
   if (phase === 'media') {
@@ -2656,6 +2681,8 @@ let hadPointerLock = false;
 document.addEventListener('pointerlockchange', () => {
   const locked = document.pointerLockElement === canvas;
   canvas.dataset.pointerLocked = String(locked);
+  // Lock requests complete asynchronously, including across a mission boundary.
+  if (locked && campaignPhase && !playing) document.exitPointerLock();
   if (!locked && hadPointerLock) { mapMouseChord.clear(); clearInput(); }
   if (!locked && hadPointerLock && playing && !intentionalUnlock) {
     if (nativeMenus.spells_open || spellControlHeld) {
