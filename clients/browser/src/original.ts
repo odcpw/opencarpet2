@@ -314,6 +314,19 @@ let currentLevelName = 'Level 1';
 let loadedLevelId: string | null = null;
 let campaignPhase: string | null = null;
 let loadedAssetRevision: number | undefined;
+
+// Local lifecycle signals only. The hosted demo can listen without polling the
+// renderer, exporting frame data or installing any network code in the player.
+const demoFlight = staticCampaign && !launchParams.has('folder');
+const roomFlight = hubCampaign && hasCoopSlot ? window.frameElement : null;
+let flightMission = 0;
+let presentedRevision: number | null = null;
+let completedFlight = false;
+
+function flightEvent(solo: string, room: string): void {
+  if (demoFlight) window.dispatchEvent(new CustomEvent('carpet-play', {detail: solo}));
+  else roomFlight?.dispatchEvent(new CustomEvent('carpet-play', {detail: room, bubbles: true}));
+}
 let campaignMedia: OriginalMediaPlayer | null = null;
 let nativeMode = false;
 const nativeCanvas = element<HTMLCanvasElement>('native-menu');
@@ -1161,6 +1174,11 @@ async function readStatus(timeout = localRuntime ? 180000 : 10000): Promise<Brid
 function showCampaign(status: BridgeStatus, launchedFromHub = false): boolean {
   const phase = status.can_refresh_assets ? 'refresh_assets' : status.phase;
   if (!phase || phase === 'playing' || phase === 'paused') return false;
+  if (presentedRevision !== null && !completedFlight &&
+      (phase === 'results' || (phase === 'room_results' && status.campaign_menu?.phase === 'results'))) {
+    completedFlight = true;
+    flightEvent(`clear.${flightMission}`, 'complete');
+  }
   void recorder?.finish();
   updateCoopPill(null, false);
   pingScene = null;
@@ -1645,6 +1663,7 @@ function hideMenu(): void {
 function fail(error: unknown): void {
   // Navigation cancels pending HTTP reads. It is not a failure of the next page.
   if (leavingPage || lastFeedbackError !== null) return;
+  flightEvent('error', presentedRevision === null ? 'load_error' : 'crash');
   const failure = error instanceof Error && error.name === 'Error' ? error.message : String(error);
   lastFeedbackError = failure;
   console.error(error);
@@ -2134,6 +2153,17 @@ async function pollFrame(forceNative = false): Promise<void> {
     if (version !== controlVersion) return;
     advanceHints([]);
     display.present(hud.compose(nativeMenus.map_open ? visible.indices : scene, visible.palette, hudState), visible.palette);
+    }
+    // The initial paused preview does not count. Only report after a second
+    // presented frame confirms a simulation tick advanced in this mission.
+    if ((demoFlight || roomFlight) && playing && !state.paused && !forceNative &&
+        presentedRevision !== (loadedAssetRevision ?? 0) && lastFrame &&
+        lastFrame.runtimeGeneration === frame.runtimeGeneration && frame.tick > lastFrame.tick &&
+        (presentedRevision !== null || !(display instanceof OriginalWorldRenderer || display instanceof TributeWorldRenderer) ||
+          performance.getEntriesByName('first-flight-paint', 'mark').length > 0)) {
+      presentedRevision = loadedAssetRevision ?? 0;
+      completedFlight = false;
+      flightEvent(`start.${flightMission}`, 'flight');
     }
     lastFrame = frame;
     gotNewFrame = true;
@@ -3050,6 +3080,7 @@ async function enterGameplay(status: BridgeStatus, resume = true, resumeAfterSwa
   if (!modernRequested) element('cast-keys').textContent =
     'Mouse buttons cast · Space recovers · F / Middle Click / D-Pad Right for wingman orders';
   speechButton.hidden = localRuntime;
+  flightMission = status.mission_number ?? 0;
   loadedAssetRevision = status.asset_revision;
   loadedLevelId = status.level_id ?? null;
   currentLevelName = levelName(status.level_id);

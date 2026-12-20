@@ -7,6 +7,7 @@ mod leaderboard;
 mod mc2_pool;
 mod presence;
 mod rooms;
+mod usage;
 mod ws_relay;
 use mc2_pool::Mc2Pool;
 pub use mc2_pool::Mc2PoolConfig;
@@ -67,6 +68,7 @@ pub(crate) struct Shared {
     rooms: Mutex<Rooms>,
     presence: Mutex<presence::Presence>,
     stats: Mutex<leaderboard::Store>,
+    usage: Option<usage::Usage>,
     config: LobbyConfig,
     mc2_pool: Option<Mc2Pool>,
     stop: AtomicBool,
@@ -167,6 +169,14 @@ impl LobbyServer {
             rooms: Mutex::new(Rooms::new(config.idle_ttl)),
             presence: Mutex::new(presence::Presence::default()),
             stats: Mutex::new(leaderboard::Store::open(&config.stats_dir)?),
+            usage: if config.mc2_demo {
+                usage::Usage::open(&config.stats_dir).unwrap_or_else(|err| {
+                    eprintln!("sim-lobby: demo counts disabled: {err}");
+                    None
+                })
+            } else {
+                None
+            },
             mc2_pool: Mc2Pool::new(&config.mc2_pool)?,
             config,
             stop: AtomicBool::new(false),

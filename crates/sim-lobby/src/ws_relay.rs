@@ -175,6 +175,9 @@ fn launch_room(shared: &Shared, code: &str, id: u64) -> Result<(), &'static str>
     let mut rooms = shared.rooms.lock().expect("rooms lock");
     let roster = rooms.launch(code, id)?;
     let room = rooms.info(code).expect("launched room");
+    if let Some(usage) = &shared.usage {
+        usage.launch(room.is_pvp(), roster.len());
+    }
     let names: Vec<_> = roster.iter().map(|p| p.name.as_str()).collect();
     // MC2 campaign admission records each participant's launch in the session API.
     let retail_pvp = shared.mc2_available() && room.mode == "Original MC2 PvP";

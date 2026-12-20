@@ -507,15 +507,23 @@ impl PoolFixture {
     }
 
     fn with_demo(max: usize, idle_timeout: Duration, mc2_demo: bool) -> Self {
+        Self::with_usage(max, idle_timeout, mc2_demo, false)
+    }
+
+    fn with_usage(max: usize, idle_timeout: Duration, mc2_demo: bool, counts: bool) -> Self {
         let base = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let base_port = base.local_addr().unwrap().port();
-        let root =
-            std::env::temp_dir().join(format!("lobby MC2 {}-{base_port}", std::process::id()));
-        std::fs::create_dir(&root).unwrap();
+        let profiles = ProfileDirectory::test("MC2 pool");
+        let root = &profiles.0;
         let script = root.join("original_bridge.py");
         std::fs::write(&script, BRIDGE_STUB).unwrap();
+        if counts {
+            std::fs::create_dir(root.join("stats")).unwrap();
+            std::fs::write(root.join("stats/usage-origin"), "https://pages.test\n").unwrap();
+        }
         let config = LobbyConfig {
             stats_dir: root.join("stats"),
+            public_url: counts.then(|| "https://hub.test".into()),
             mc2_demo,
             mc2_pool: Mc2PoolConfig {
                 max,
@@ -537,10 +545,7 @@ impl PoolFixture {
         };
         let server = LobbyServer::bind("127.0.0.1:0", config).unwrap();
         drop(base);
-        Self {
-            server,
-            profiles: ProfileDirectory(root),
-        }
+        Self { server, profiles }
     }
 
     fn acquire(&self, body: &Value) -> (String, bool) {
@@ -565,6 +570,61 @@ impl PoolFixture {
             request_with_headers(self.server.local_addr(), "GET", path, headers, "");
         assert_eq!(status, 200, "{body}");
         (head, serde_json::from_str(&body).unwrap())
+    }
+}
+
+#[test]
+fn only_an_opted_in_demo_collects_daily_totals_and_never_serves_them() {
+    let post = |f: &PoolFixture, origin: &str, key: &str| {
+        let headers = format!(
+            "Origin: https://{origin}.test\r\nContent-Type: text/plain;charset=UTF-8\r\nX-Forwarded-For: 192.0.2.1\r\n"
+        );
+        request_with_headers(f.server.local_addr(), "POST", "/api/count", &headers, key).0
+    };
+    for (demo, counts) in [(true, false), (false, true)] {
+        let f = PoolFixture::with_usage(1, Duration::from_secs(30), demo, counts);
+        assert_eq!(post(&f, "pages", "first.1"), 404);
+        assert!(
+            !request(f.server.local_addr(), "GET", "/", "")
+                .1
+                .contains("data-counts=")
+        );
+    }
+    let f = PoolFixture::with_usage(1, Duration::from_secs(30), true, true);
+    let addr = f.server.local_addr();
+    assert!(
+        request(addr, "GET", "/", "")
+            .1
+            .contains("data-counts='hub'")
+    );
+    assert_eq!(request(addr, "GET", "/api/count", "").0, 404);
+    assert_eq!(post(&f, "other", "first.1"), 403);
+    assert_eq!(post(&f, "pages", "first.1/user"), 403);
+    assert_eq!(post(&f, "hub", "coop.2"), 403);
+    assert_eq!(post(&f, "hub", "mp.flight"), 204);
+    assert_eq!(post(&f, "pages", "first.1"), 204);
+    assert_eq!(post(&f, "pages", "first.1"), 204);
+    let path = f.profiles.0.join("stats/usage.json");
+    let until = Instant::now() + Duration::from_secs(4);
+    loop {
+        if let Ok(bytes) = std::fs::read(&path) {
+            let days: std::collections::BTreeMap<u64, std::collections::BTreeMap<String, u64>> =
+                serde_json::from_slice(&bytes).unwrap();
+            let mut totals = std::collections::BTreeMap::new();
+            for day in days.into_values() {
+                for (key, value) in day {
+                    *totals.entry(key).or_insert(0u64) += value;
+                }
+            }
+            if json!(totals) == json!({"mp.flight": 1, "first.1": 2}) {
+                break;
+            }
+        }
+        assert!(
+            Instant::now() < until,
+            "expected only the accepted counters"
+        );
+        thread::sleep(Duration::from_millis(30));
     }
 }
 

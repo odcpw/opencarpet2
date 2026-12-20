@@ -795,6 +795,43 @@ pub(crate) fn serve(mut stream: TcpStream, shared: &Arc<Shared>) -> io::Result<(
         return Ok(());
     }
     let path = req.target.split('?').next().unwrap_or("");
+    if path == "/api/count" {
+        // Never proxy this endpoint, even when the collector is disabled.
+        let valid = shared.usage.is_some()
+            && req.target == path
+            && req.method == "POST"
+            && (1..=24).contains(&req.body_len)
+            && req
+                .headers
+                .get("content-type")
+                .is_some_and(|t| t.split(';').next() == Some("text/plain"));
+        if !valid {
+            stream.read_exact(&mut buf[..buffered])?;
+            return respond(&mut stream, "404 Not Found", "text/plain", b"");
+        }
+        stream.read_exact(&mut buf[..len])?;
+        let body = &mut buf[..req.body_len];
+        stream.read_exact(body)?;
+        let accepted = req.headers.get("origin").is_some_and(|origin| {
+            let Some(key) = std::str::from_utf8(body).ok() else {
+                return false;
+            };
+            shared
+                .usage
+                .as_ref()
+                .is_some_and(|u| u.receive(origin, shared.config.public_url.as_deref(), key))
+        });
+        return respond(
+            &mut stream,
+            if accepted {
+                "204 No Content"
+            } else {
+                "403 Forbidden"
+            },
+            "text/plain",
+            b"",
+        );
+    }
     if shared.config.gates_only {
         if req.method == "GET" && path == "/" {
             stream.read_exact(&mut buf[..buffered])?;
@@ -1045,11 +1082,22 @@ pub(crate) fn serve(mut stream: TcpStream, shared: &Arc<Shared>) -> io::Result<(
             ),
         },
         ("GET", "/") => {
-            drop(rooms);
             const HOME: &str = include_str!("homepage.html");
+            drop(rooms);
             let demo;
             let html = if shared.config.mc2_demo {
-                demo = HOME.replacen("<html ", "<html data-mc2-demo ", 1);
+                demo = HOME.replacen("<html ", "<html data-mc2-demo ", 1).replace(
+                    "</head>",
+                    if shared.usage.is_some() {
+                        concat!(
+                            "<script data-counts='hub'>",
+                            include_str!("usage.js"),
+                            "</script></head>"
+                        )
+                    } else {
+                        "</head>"
+                    },
+                );
                 demo.as_str()
             } else {
                 HOME
