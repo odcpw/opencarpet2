@@ -1,0 +1,6 @@
+dist/
+dist-hub/
+dist-original/
+node_modules/
+pkg/
+test-results/

@@ -1,0 +1,12 @@
+{
+  "targets": {
+    "mc2": false,
+    "games": [
+      "game.sample_authored_demo"
+    ]
+  },
+  "provenance": "Original Salt Meadow generated artwork",
+  "capabilities": [
+    "semantic_assets"
+  ]
+}

@@ -1,0 +1,79 @@
+name: Publish OpenCarpet2 website
+on:
+  workflow_dispatch:
+    inputs:
+      sha256:
+        description: SHA-256 of the reviewed opencarpet2-pages.zip
+        required: true
+        type: string
+
+permissions: {}
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  package:
+    if: github.repository == 'odcpw/opencarpet2' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Fetch the reviewed site without checking out any game code
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ inputs.sha256 }}
+        run: |
+          [[ "$DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          gh release download website --repo "$GITHUB_REPOSITORY" --pattern opencarpet2-pages.zip
+          echo "$DIGEST  opencarpet2-pages.zip" | sha256sum --check -
+          unzip -q opencarpet2-pages.zip -d site
+          test -s site/index.html
+          test -z "$(find site -type l -print -quit)"
+      - name: Check the release behind the desktop download links
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PYTHON'
+          from html.parser import HTMLParser
+          import json, os, re, subprocess
+          repo = os.environ["GITHUB_REPOSITORY"]
+          prefix = f"https://github.com/{repo}/releases/download/"
+          class Links(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.downloads = []
+              def handle_starttag(self, tag, attrs):
+                  href = dict(attrs).get("href", "")
+                  if tag == "a" and href.startswith(prefix):
+                      self.downloads.append(href)
+          links = Links()
+          links.feed(open("site/index.html", encoding="utf-8").read())
+          tags = {href[len(prefix):].split("/")[0] for href in links.downloads}
+          if len(tags) != 1 or not re.fullmatch(r"v[0-9]+[.][0-9]+[.][0-9]+", tag := next(iter(tags))):
+              raise SystemExit("Expected one desktop release")
+          release = json.loads(subprocess.check_output(["gh", "api", f"repos/{repo}/releases/tags/{tag}"]))
+          platforms = ("linux-x86_64.tar.gz", "windows-x64.zip", "macOS-arm64.zip", "macOS-x64.zip")
+          expected = {prefix + tag + "/OpenCarpet2-" + p + ext for p in platforms for ext in ("", ".sha256")}
+          available = {a["browser_download_url"] for a in release["assets"] if a["size"] and a["state"] == "uploaded"}
+          if release["draft"] or set(links.downloads) != expected or not expected <= available:
+              raise SystemExit("Missing release files or incorrect desktop links")
+          PYTHON
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: site
+
+  deploy:
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        id: deployment

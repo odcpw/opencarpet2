@@ -1,0 +1,34 @@
+{
+  "name": "opencarpet2-browser",
+  "license": "MIT OR Apache-2.0",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "build:wasm": "PATH=\"$HOME/.cargo/bin:$PATH\" wasm-pack build ../../crates/sim-wasm --target web --out-dir ../../clients/browser/pkg --out-name sim_wasm --mode normal --dev",
+    "build:wasm:release": "PATH=\"$HOME/.cargo/bin:$PATH\" wasm-pack build ../../crates/sim-wasm --target web --out-dir ../../clients/browser/pkg --out-name sim_wasm --mode normal --release",
+    "dev": "vite --host 127.0.0.1 --port 8878",
+    "play": "pnpm build:wasm && pnpm dev",
+    "build:web": "vite build",
+    "build": "pnpm build:wasm:release && pnpm typecheck:lab && pnpm build:web",
+    "build:players": "pnpm typecheck && vite build --mode original",
+    "preview": "vite preview --host 127.0.0.1 --port 8878",
+    "typecheck": "tsc --noEmit --project tsconfig.players.json",
+    "typecheck:lab": "tsc --noEmit",
+    "typecheck:contract": "tsc --project tsconfig.headless.json",
+    "test:e2e": "playwright test",
+    "test:contract": "node --test tests/neutral-session.contract.test.ts"
+  },
+  "dependencies": {
+    "@bjorn3/browser_wasi_shim": "0.4.2",
+    "three": "0.185.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.58.2",
+    "@types/node": "26.2.0",
+    "@types/three": "0.185.1",
+    "typescript": "7.0.2",
+    "vite": "8.1.5"
+  },
+  "packageManager": "pnpm@10.32.1"
+}

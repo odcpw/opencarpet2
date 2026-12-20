@@ -1,0 +1,247 @@
+//! Opening mission regression cases and shared fixtures.
+
+// Shared values and mission fixtures use their canonical owners.
+use crate::campaign::mc2_rules::archer::{
+    ARCHER_ACQUISITION_CADENCE, ARCHER_ACTION, ARCHER_ARROW_COLLISION_HALF_HEIGHT,
+    ARCHER_ARROW_COLLISION_HALF_WIDTH, ARCHER_ARROW_COLLISION_VERTICAL_OFFSET,
+    ARCHER_ARROW_LIFETIME_TICKS, ARCHER_ARROW_PAYLOAD, ARCHER_ARROW_SPEED,
+    ARCHER_ATTACK_BASE_TMAP_A, ARCHER_ATTACK_BASE_TMAP_B, ARCHER_ATTACK_LOGICAL_HEIGHT_B,
+    ARCHER_ATTACK_RENDER_INDEX_A, ARCHER_ATTACK_RENDER_INDEX_B, ARCHER_DECISION_CADENCE,
+    ARCHER_LIFE, ARCHER_LOGICAL_HEIGHT, ARCHER_MIN_SPEED, ARCHER_TURN_LIMIT,
+};
+use crate::campaign::mc2_rules::effects::{
+    DEATH_BURST_ACTION, DEATH_BURST_CLASS, DEATH_BURST_MODEL, DeathBurst, GROUND_FIRE_ACTION,
+    GROUND_FIRE_DAMAGE, GROUND_FIRE_DYNAMIC_LIGHT_KIND, GROUND_FIRE_DYNAMIC_LIGHT_RADIUS,
+    GROUND_FIRE_MIN_TREE_LIFE, GROUND_FIRE_MODEL, GROUND_FIRE_TREE_LIFE_RANGE,
+    SOURCE_DYNAMIC_LIGHT_CAPACITY, SOURCE_DYNAMIC_LIGHT_FLAG, WATER_SPLASH_MODEL,
+    WATER_SPLASH_SOUND,
+};
+use crate::campaign::mc2_rules::exit::{
+    EXIT_ACCELERATION_SOUND, EXIT_MOVEMENT_ACCEPTED, EXIT_MOVEMENT_NOT_ATTEMPTED,
+    EXIT_MOVEMENT_REJECTED, EXIT_PALETTE_BLACK_REQUEST, EXIT_PALETTE_EFFECT_BLACK,
+    EXIT_PALETTE_EFFECT_ENTRY_FLASH, EXIT_PALETTE_EFFECT_NONE, EXIT_PALETTE_ENTRY_FLASH_REQUEST,
+    EXIT_PALETTE_NONE, EXIT_SWITCH_SOUND,
+};
+use crate::campaign::mc2_rules::firefly::{
+    FIREFLY_ATTACK_ACTION, FIREFLY_FIREBALL_LIFETIME_TICKS, FIREFLY_FIREBALL_SPEED,
+    FIREFLY_KILL_ACTION, FIREFLY_LINKED_ACTION, FIREFLY_PRE_KILL_ACTION, FIREFLY_ROAM_ACTION,
+    FIREFLY_STAGE_ACTION, FIREFLY_STAGE_TARGET, FireflyFireballProjectile,
+};
+use crate::campaign::mc2_rules::multipart::{
+    MULTIPART_ATTACK_ACTION, MULTIPART_INITIAL_SPEED, MULTIPART_KILL_ACTION, MULTIPART_MODEL,
+    MULTIPART_ROAM_ACTION, MULTIPART_SEGMENT_ACTION, MULTIPART_SEGMENT_COLLISION_HALF_WIDTHS,
+    MULTIPART_SEGMENT_COUNT, MULTIPART_SEGMENT_TRAILING_DISTANCES, MULTIPART_UNSUPPORTED_ACTION,
+};
+use crate::campaign::mc2_rules::pickups::{
+    ABILITY_IMPROVED_NAME_SELECTOR_BASE, ABILITY_IMPROVED_NOTIFICATION_STATE,
+    ABILITY_IMPROVED_NOTIFICATION_TIMER, EXPERIENCE_SCROLL_SOUND, OBJECTIVE_ANNOUNCEMENT_SOUND,
+    SPELL_FAMILY_COUNT, SPELL_HOLDER_ACTIONS, SPELL_JAR_REWARD_ACTION, SPELL_JAR_REWARD_CLASS,
+    SPELL_JAR_REWARD_EXPERIENCE, SPELL_JAR_REWARD_MODEL,
+    SPELL_JAR_REWARD_SOURCE_FAMILY_BY_LEVEL1_FAMILY, SPELL_JAR_REWARD_SPHERE_COUNT,
+    SPELL_PICKUP_CLASS, SPELL_RESPAWNING_PICKUP_ACTIONS, SPELL_WORLD_PICKUP_ACTIONS,
+    spell_jar_reward_experience,
+};
+use crate::campaign::mc2_rules::player::{
+    PLAYER_ACTION_ACTIVE, PLAYER_ACTION_BANISHED, PLAYER_ACTION_DYING,
+    PLAYER_BANISHED_ACTION_TIMER, PLAYER_BANISHED_PALETTE_EFFECT, PLAYER_BANISHED_PALETTE_REQUEST,
+    PLAYER_COLLISION_HALF_HEIGHT, PLAYER_COLLISION_HALF_WIDTH, PLAYER_COLLISION_VERTICAL_OFFSET,
+    PLAYER_DEATH_BURST_DYNAMIC_LIGHT_KIND, PLAYER_DEATH_BURST_DYNAMIC_LIGHT_RADIUS,
+    PLAYER_DEATH_BURST_MAX_LIFE, PLAYER_DEATH_BURST_SUBSPELL_INDEX, PLAYER_DEATH_MARKER_ACTION,
+    PLAYER_DEATH_MARKER_BYTE_38, PLAYER_DEATH_MARKER_CLASS, PLAYER_DEATH_MARKER_LIFE,
+    PLAYER_DEATH_MARKER_MODEL, PLAYER_DEATH_MARKER_PARTICLE_PARAMETER, PLAYER_DEATH_SOUND,
+    PLAYER_DIED_NOTIFICATION_ID, PLAYER_DIED_NOTIFICATION_STATE, PLAYER_DIED_NOTIFICATION_TIMER,
+    PLAYER_HIT_AUX_TICKS, PLAYER_HIT_FRAME_TICKS, PLAYER_LIFECYCLE_TRACE_ALLOCATOR_DECREMENT,
+    PLAYER_LIFECYCLE_TRACE_HIDE, PLAYER_LIFECYCLE_TRACE_HOLDER_FAMILY,
+    PLAYER_LIFECYCLE_TRACE_MAILBOX_CLEAR, PLAYER_LIFECYCLE_TRACE_MARKER_RESULT,
+    PLAYER_LIFECYCLE_TRACE_MENU_CLOSE, PLAYER_LIFECYCLE_TRACE_NOTIFICATION,
+    PLAYER_LIFECYCLE_TRACE_PALETTE_REQUEST, PLAYER_LIFECYCLE_TRACE_REBUILD,
+    PLAYER_LIFECYCLE_TRACE_REDIRECT, PLAYER_LIFECYCLE_TRACE_SCORE_CHECK, PLAYER_PAIN_SOUND_BASE,
+    PLAYER_REGEN_BLOCK_TICKS, PLAYER_SURVIVED_FEEDBACK, PlayerDeathMarker, PlayerHitReaction,
+};
+use crate::campaign::mc2_rules::scenery::{
+    CHECKPOINT_EMITTER_ACTION, CHECKPOINT_EMITTER_CLASS, CHECKPOINT_EMITTER_MIN_LIFE,
+    CHECKPOINT_EMITTER_MODEL, CHECKPOINT_SMOKE_FIRST_RENDER_INDEX, CHECKPOINT_SMOKE_LIFE,
+    CHECKPOINT_SMOKE_MODEL, STONE_ACTION, STONE_BASE_TMAP, STONE_CLASS,
+    STONE_COLLISION_HALF_HEIGHT, STONE_COLLISION_HALF_WIDTH, STONE_COLLISION_VERTICAL_OFFSET,
+    STONE_LOGICAL_HEIGHT, STONE_MODEL, STONE_RENDER_INDEX, STONE_RENDER_MODE, TREE_BASE_TMAP_A,
+    TREE_BASE_TMAP_B, TREE_CLASS, TREE_COLLISION_HALF_HEIGHT, TREE_DEAD_ACTION,
+    TREE_DEAD_BASE_TMAP_A, TREE_DEAD_BASE_TMAP_B, TREE_DEAD_RENDER_INDEX_A,
+    TREE_DEAD_RENDER_INDEX_B, TREE_DISCARDED_LIFE_RANGE, TREE_DYING_ACTION, TREE_LIFE,
+    TREE_LIVE_ACTION, TREE_LOGICAL_HEIGHT, TREE_MODEL, TREE_RENDER_INDEX_A, TREE_RENDER_INDEX_B,
+    TREE_RENDER_MODE,
+};
+use crate::campaign::source_record::{
+    SOURCE_DISABLED_FLAG, SOURCE_FADING_FLAG, SOURCE_REPLACEABLE_FLAG, SourceEntityAuthority,
+    SourceEntityView, SourceSlot, clear_source_record, resolved_mana_owner_entity_index,
+};
+use crate::campaign::source_rng::{GlobalRngSite, next_rng16, next_rng32};
+use crate::combat::collision::{
+    CollisionTarget, distance_3d_wrapped, source_entities_overlap, source_entities_overlap_xy,
+    squared_wrapping_xy_distance, wrapping_xy_distance,
+};
+use crate::combat::projectile::{
+    PROJECTILE_ACQUISITION_ANGLE, PROJECTILE_ACQUISITION_RANGE, ProjectileCollisionCandidate,
+    ProjectileCollisionKind, ProjectileGuidanceTarget, best_projectile_guidance_target,
+    first_fireball_source_map_hit, first_possession_source_map_hit, projectile_guidance_angles,
+    projectile_target_score,
+};
+use crate::dynamic_lighting::{DynamicLightSlot, DynamicLightingState};
+use crate::ground_creature_motion::relax_to_terrain;
+use crate::house::{
+    AUTHORED_HOUSE_COLLISION_HALF_WIDTH, HOUSE_CLASS, HOUSE_MODEL, HOUSE_TERRAIN_TO_LIVE_ACTION,
+    HouseParameter, HouseState, HouseStepEvent,
+};
+use crate::level_definition::FIREFLY_CLASS_PROPERTIES;
+use crate::level1_mission::actor_motion::{
+    ArcherMoveResult, archer_candidate_is_valid, archer_opposite_heading,
+    archer_second_avoidance_heading, move_archer, move_resident_archer, tile_slope_metric,
+};
+use crate::level1_mission::actors::{
+    Level1Actor, Level1ActorKind, Level1BuildingMailbox, Level1PossessedBuilding,
+};
+use crate::level1_mission::archers::{
+    enter_dynamic_archer_attack_pose, step_archer_linked, step_archer_roam,
+};
+use crate::level1_mission::authored_load::next_load_global_rng;
+use crate::level1_mission::events::Level1MissionEvent;
+use crate::level1_mission::feature_oracle::{
+    LEVEL1_FEATURE_END_GLOBAL_RNG, LEVEL1_FEATURE_ENTITY_RECORD_BYTES,
+    LEVEL1_FEATURE_GLOBAL_RNG_BARRIERS, LEVEL1_FEATURE_START_GLOBAL_RNG, Level1FeatureGenerated,
+    Level1FeatureInputs, decode_level1_feature_inputs, decode_level1_feature_terrain,
+    generate_level1_load_features,
+};
+use crate::level1_mission::fireflies::{step_firefly_attack, step_firefly_stage_patrol};
+use crate::level1_mission::projectiles::Level1Projectile;
+use crate::level1_mission::reset_comparator::{
+    LEVEL1_FRAME_ZERO_ACTIVE_ENTITY_COUNT, LEVEL1_RESET_COMPARATOR_FIELD_COVERAGE,
+    LEVEL1_RESET_COMPARATOR_FIELD_LAYOUT, Level1FeatureOracleBytes, Level1ResetDivergenceKind,
+    compare_level1_reset_from_authored, compare_level1_reset_from_authored_with_feature_oracle,
+};
+use crate::level1_mission::settlements::{
+    builder_placement_blocker, house_construction_kills_class_5,
+};
+use crate::level1_mission::source_pool::{
+    AuthoredAllocationState, Level1SourcePool, SourceAllocation, SourceAllocationKind,
+    SourceOccupant, bind_dynamic_source_record,
+};
+use crate::level1_mission::source_views::source_view;
+use crate::level1_mission::targeting::TargetingSourceLists;
+use crate::level1_mission::template::Level1MissionTemplate;
+use crate::level1_mission::turn::GlobalRngTraceEntry;
+use crate::level1_mission::{
+    ENTITY_POOL_SIZE, LEVEL1_CASTLE_MANA_PERCENT, LEVEL1_EXIT_SWITCH_FEATURE,
+    LEVEL1_FIRST_WAYPOINT, LEVEL1_INITIAL_ZONE_SWITCH_CENTER, LEVEL1_PALETTE_EFFECT_HIT,
+    LEVEL1_PALETTE_EFFECT_OBJECTIVE, LEVEL1_PALETTE_HIT_REQUEST, LEVEL1_PALETTE_OBJECTIVE_FADE,
+    LEVEL1_PALETTE_OBJECTIVE_REQUEST, LEVEL1_PALETTE_SLOWING_REQUEST, LEVEL1_SECOND_WAYPOINT,
+    Level1MissionState, MISSION_ACTOR_CLASS, REQUIRED_RESIDENT_BEHAVIOR_MASK,
+    RESIDENT_ARCHER_OBSERVATION, RESIDENT_BUILDER_OBSERVATION, RESIDENT_TRADER_OBSERVATION,
+    RESIDENT_VILLAGER_OBSERVATION, low_u16,
+};
+use crate::mission_content::authored_feature::{
+    AUTHORED_FEATURE_BYTES, AUTHORED_FEATURE_COUNT, AUTHORED_FEATURE_OFFSET,
+    parse_authored_features,
+};
+use crate::native_world::apply_level1_load_path_point;
+use crate::native_world::creatures::settlements::{
+    BUILDER_APPROACH_ACTION, BUILDER_BUILD_SOUND, BUILDER_DECISION_CADENCE,
+    BUILDER_FIND_HOUSE_ACTION, BUILDER_GROUND_CLEARANCE, BUILDER_HIT_ACTION,
+    BUILDER_HIT_RELEASE_RANGE, BUILDER_HOUSE_APPROACH_RANGE, BUILDER_KILL_ACTION, BUILDER_MODEL,
+    BUILDER_POST_BUILD_ACTION, BUILDER_PRE_KILL_ACTION, BUILDER_RESET_ACTION, BUILDER_ROAM_ACTION,
+    BUILDER_SEARCH_ACTION, BuilderPlacementBlocker, DynamicResidentKind, TRADER_DECISION_CADENCE,
+    TRADER_FREE_ACTION, TRADER_FREE_ALIAS_ACTION_A, TRADER_FREE_ALIAS_ACTION_B, TRADER_HIT_ACTION,
+    TRADER_HIT_RELEASE_RANGE, TRADER_HOUSE_APPROACH_RANGE,
+    TRADER_HOUSE_SEARCH_MIN_DISTANCE_SQUARED, TRADER_INITIAL_ACTION, TRADER_KILL_ACTION,
+    TRADER_MODEL, TRADER_PRE_KILL_ACTION, TRADER_STAGED_ACTION, builder_building_spec,
+    builder_site_height_is_eligible, select_builder_building_index,
+};
+use crate::presentation::minimap::{
+    MINIMAP_ANCHOR_BOTTOM_CENTER, MINIMAP_ANCHOR_BOTTOM_LEFT, MINIMAP_ANCHOR_TOP_LEFT,
+    MINIMAP_COMMAND_DOT, MINIMAP_COMMAND_SPRITE, MinimapEntityInput, minimap_entity_command,
+};
+use crate::renderable_map_chain::{RenderableMapChains, RenderableMapSeed};
+use crate::source_sprite_tmap::{
+    CastleDefenseShotError, Level1SourceSpawnKind, SourceSpriteDisposition,
+    SourceSpriteLegacyFamily, SourceSpritePaletteOwner,
+};
+use crate::spells::castle::source::{
+    CASTLE_ASSOCIATION_ACTION, CASTLE_ASSOCIATION_CLASS, CASTLE_ASSOCIATION_COLLISION_HALF_HEIGHT,
+    CASTLE_ASSOCIATION_COLLISION_HALF_WIDTH, CASTLE_ASSOCIATION_COLLISION_TIMER,
+    CASTLE_ASSOCIATION_COLLISION_VERTICAL_OFFSET, CASTLE_ASSOCIATION_LIFE,
+    CASTLE_ASSOCIATION_MODEL, CASTLE_CONSTRUCTION_ACTION, CASTLE_CONSTRUCTION_CLASS,
+    CASTLE_CONSTRUCTION_MODEL, CASTLE_CONSTRUCTION_SOUND, CASTLE_DEFENSE_ACTION,
+    CASTLE_DEFENSE_CLASS, CASTLE_DEFENSE_MAX_LIFE, CASTLE_DEFENSE_MODEL, CASTLE_DESTRUCTION_SOUND,
+    CASTLE_HOLDER_ACTIVATION_TICKS, CASTLE_PLACEMENT_MARGIN,
+    CASTLE_PROJECTILE_COLLISION_HALF_HEIGHT, CASTLE_PROJECTILE_COLLISION_HALF_WIDTH,
+    CASTLE_PROJECTILE_COLLISION_VERTICAL_OFFSET, CASTLE_PROJECTILE_LIFETIME_TICKS,
+    CASTLE_PROJECTILE_SOUND, CASTLE_PROJECTILE_SPEED, CASTLE_PROJECTILE_TARGET_DISTANCE,
+    CASTLE_ROOT_ACTION, CASTLE_ROOT_CLASS, CASTLE_ROOT_CONSTRUCTOR_LIFE, CASTLE_ROOT_MODEL,
+    CASTLE_SPELL_FAMILY, CASTLE_STAGE_ONE_LEVEL, CASTLE_STAGE_ONE_LIFE,
+    CASTLE_STAGE_ONE_MANA_CAPACITY, CASTLE_TIER_THRESHOLDS_SINGLE_PLAYER, CastleAssociationEffect,
+    CastleBuildFootprint, CastleBuildProjectile, CastleCastHand, CastleConstruction,
+    CastleDefenseController, CastleDefenseShot, CastlePlacementBlocker, CastlePlacementRejection,
+    CastleTerrainUpdate, castle_blocker_overlaps, castle_defense_search_offsets,
+    castle_placement_rejection, castle_placement_valid, castle_shift_for_tiles,
+};
+use crate::spells::fireball::{
+    FIREBALL_COLLISION_HALF_HEIGHT, FIREBALL_COLLISION_HALF_WIDTH,
+    FIREBALL_COLLISION_VERTICAL_OFFSET, FIREBALL_IMPACT_CLASS, FIREBALL_IMPACT_MODEL,
+    FIREBALL_LAUNCH_SOUND, FIREBALL_LIFETIME_TICKS, FIREBALL_PAYLOAD, FIREBALL_SPEED,
+    FIREBALL_SPELL_FAMILY, FIREBALL_TIER_THRESHOLDS_SINGLE_PLAYER, FireballImpact,
+    FireballProjectile,
+};
+use crate::spells::possession::{
+    POSSESSED_BUILDING_BASE_TMAP, POSSESSED_BUILDING_LOGICAL_HEIGHT,
+    POSSESSED_BUILDING_RENDER_INDEX, POSSESSED_BUILDING_RENDER_MODE, POSSESSION_ATTRACTION_ACTION,
+    POSSESSION_ATTRACTION_COLLISION_HALF_HEIGHT, POSSESSION_ATTRACTION_COLLISION_HALF_WIDTH,
+    POSSESSION_ATTRACTION_COLLISION_VERTICAL_OFFSET, POSSESSION_ATTRACTION_LIFE,
+    POSSESSION_ATTRACTION_MAX_SPEED, POSSESSION_ATTRACTION_MODEL,
+    POSSESSION_ATTRACTION_TIER_ONE_RADIUS_SQUARED, POSSESSION_ATTRACTION_TIER_TWO_RADIUS_SQUARED,
+    POSSESSION_IMPACT_ACTION, POSSESSION_IMPACT_ANIMATION_LIMIT, POSSESSION_IMPACT_CLASS,
+    POSSESSION_IMPACT_LIFE, POSSESSION_IMPACT_MODEL, POSSESSION_PROJECTILE_CLASS,
+    POSSESSION_PROJECTILE_LIFETIME_TICKS, POSSESSION_SOUND, POSSESSION_SPELL_FAMILY,
+    POSSESSION_STRONG_IMPACT_ACTION, POSSESSION_STRONG_IMPACT_MODEL,
+    POSSESSION_STRONG_IMPACT_PAYLOAD, POSSESSION_STRONG_PROJECTILE_ACTION,
+    POSSESSION_STRONG_PROJECTILE_MODEL, POSSESSION_TIER_THRESHOLDS_SINGLE_PLAYER,
+    PossessionProjectile,
+};
+use crate::spells::speed::{
+    SPEED_PICKUP_SOUND, SPEED_SOUND_LATCH_FLAG, SPEED_SPELL_ACTIVATION_TICKS, SPEED_SPELL_FAMILY,
+    SPEED_SPELL_MANA_COST, SPEED_SPELL_PROFILES, SPEED_TIER_THRESHOLDS_SINGLE_PLAYER,
+    SPEED_TRAIL_ACTION, SPEED_TRAIL_CLASS, SPEED_TRAIL_LIFE, SPEED_TRAIL_MODEL, SpeedSpellProfile,
+    speed_spell_profile,
+};
+use crate::villager::VillagerDeathRequest;
+use crate::world::mana::{
+    MANA_CARRIER_DESCENT, MANA_CARRIER_GROUND_CLEARANCE, MANA_CARRIER_MAX_LIFE,
+    MANA_CARRIER_MAX_MANA, MANA_CARRIER_SPEED, MANA_SPHERE_CLASS, MANA_SPHERE_NEUTRAL_BASE_TMAP,
+    MANA_SPHERE_NEUTRAL_RENDER_BASE, ManaCarrier, ManaSphere, mana_sphere_collision_dimension,
+    mana_sphere_size_ordinal,
+};
+use crate::world::settlement::{
+    HouseConstructionSourceEffect, HouseDemolitionCommitEvent, HouseResidentRequest,
+    SettlementEffect,
+};
+use crate::{
+    FlightContext, FlightEvent, FlightProfile, FlightState, FlightWorld, Position,
+    SpellActivationHolder, SpellFireSource, SpellHolder, Tile, angle_distance,
+    heading_for_positions, legacy_sqrt, move_entity, pitch_for_delta, turn_toward,
+};
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+// Keep the existing exact test selectors while grouping cases by subsystem.
+include!("archers.rs");
+include!("castle.rs");
+include!("creatures.rs");
+include!("fixtures.rs");
+include!("mana.rs");
+include!("objectives.rs");
+include!("player.rs");
+include!("possession.rs");
+include!("presentation.rs");
+include!("projectiles.rs");
+include!("reset.rs");
+include!("scenery.rs");
+include!("settlements.rs");
+include!("source_pool.rs");
+include!("spells.rs");

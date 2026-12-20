@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#121823">
+    <link rel="icon" href="data:,">
+    <title>Gatehouse Workshop</title>
+  </head>
+  <body>
+    <canvas id="view" aria-label="Interactive 3D gatehouse"></canvas>
+    <main class="controls">
+      <header>
+        <div>
+          <p class="eyebrow">MAGIC CARPET PROJECT</p>
+          <h1>Gatehouse Workshop</h1>
+        </div>
+        <button id="hide" aria-expanded="true">Hide controls</button>
+      </header>
+      <section id="settings" aria-label="Gatehouse controls">
+        <div id="variants" class="group" aria-label="Gatehouse design">
+          <button data-design="0" aria-pressed="true">Amber Bastion</button>
+          <button data-design="1" aria-pressed="false">Slate Citadel</button>
+          <button data-design="2" aria-pressed="false">Verdigris Keep</button>
+        </div>
+        <div class="group" aria-label="Rendering style">
+          <button id="smooth" aria-pressed="true">Smooth</button>
+          <button id="voxel" aria-pressed="false">Voxel</button>
+        </div>
+        <div class="group" aria-label="Camera and damage">
+          <button id="close">Close view</button>
+          <button id="fly" aria-pressed="false">Flyby</button>
+          <button id="blast" disabled>Test impact</button>
+          <button id="reset" disabled>Rebuild</button>
+        </div>
+        <p id="hint">Drag to orbit · Scroll or pinch to zoom</p>
+      </section>
+    </main>
+    <output id="stats" aria-label="Render performance"></output>
+    <script type="module" src="/src/gatehouse/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Flying Carpet · Realms</title>
+</head>
+<body>
+  <main id="launcher" aria-label="Realm selector">
+    <header><h1>Flying Carpet</h1><p>Installed realms</p></header>
+    <div id="realms" aria-label="Realms"></div>
+    <section id="inspector" aria-label="Selected realm">
+      <h2 id="realm-title"></h2>
+      <p id="description"></p>
+      <p id="namespace"></p>
+      <label for="pack">Visual pack</label><select id="pack"></select>
+      <p id="mode">Mode · Single-player</p>
+      <label for="entry">Entry</label>
+      <select id="entry"><option>Full intro</option><option>Title disc</option><option>Quick flight</option></select>
+    </section>
+    <footer>
+      <button id="enter" type="button">Enter realm</button>
+      <button id="rescan" type="button">Rescan</button>
+      <button id="quit" type="button">Quit</button>
+    </footer>
+    <p id="notice" role="status"></p>
+  </main>
+  <script type="module" src="/src/boot-menu.ts"></script>
+</body>
+</html>

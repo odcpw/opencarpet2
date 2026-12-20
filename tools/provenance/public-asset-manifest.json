@@ -1,0 +1,104 @@
+{
+  "schema_version": 1,
+  "assets": [
+    {
+      "path": "clients/browser/public/assets/carpet-texture.png",
+      "sha256": "f5bdfbd7a82b7cffecbf7461e8a12e0ef3bf99d0cbf72ecc1195f832b00bd276",
+      "class": "ORIGINAL_PROJECT",
+      "author": "MagicCarpet Contributors",
+      "source": "OpenAI image generation, 2026-07-24, as recorded in clients/browser/ASSET-PROVENANCE.md",
+      "license": "MIT OR Apache-2.0",
+      "modification": "none for the public export",
+      "attribution": "MagicCarpet Contributors, generated using OpenAI",
+      "redistribution": true
+    },
+    {
+      "path": "games/salt-meadow/packs/salt-meadow-starter.carpetpack/assets/presentation.creature.goat.sprite.png",
+      "sha256": "aaad8a32acf9e62366d9f7f7c025572ca7d5cc2a39ebfb686286f773dad18ebf",
+      "class": "ORIGINAL_PROJECT",
+      "author": "OpenCarpet2 Contributors",
+      "source": "Generated deterministically from original clean-room games/salt-meadow/landscape.py & build_sample.py via experiments/carpetpack-v2/build_carpetpack_v2.py --game salt-meadow",
+      "license": "MIT OR Apache-2.0",
+      "modification": "none for the public export",
+      "attribution": "OpenCarpet2 / CarpetEngine Contributors",
+      "redistribution": true
+    },
+    {
+      "path": "games/salt-meadow/packs/salt-meadow-starter.carpetpack/assets/presentation.spell.fireball.projectile_asset.png",
+      "sha256": "fb7bc8467f191a20c75eef8d6f72ed8031d0f186284f1cfdb8b07eb6e158c4a9",
+      "class": "ORIGINAL_PROJECT",
+      "author": "OpenCarpet2 Contributors",
+      "source": "Generated deterministically from original clean-room games/salt-meadow/landscape.py & build_sample.py via experiments/carpetpack-v2/build_carpetpack_v2.py --game salt-meadow",
+      "license": "MIT OR Apache-2.0",
+      "modification": "none for the public export",
+      "attribution": "OpenCarpet2 / CarpetEngine Contributors",
+      "redistribution": true
+    },
+    {
+      "path": "games/salt-meadow/packs/salt-meadow-starter.carpetpack/assets/sky.panorama.png",
+      "sha256": "cf911ebf812e9f68479b1434c9cdc9e159c79b3a25cdfeabd4483a3002fa60b6",
+      "class": "ORIGINAL_PROJECT",
+      "author": "OpenCarpet2 Contributors",
+      "source": "Generated deterministically from original clean-room games/salt-meadow/landscape.py & build_sample.py via experiments/carpetpack-v2/build_carpetpack_v2.py --game salt-meadow",
+      "license": "MIT OR Apache-2.0",
+      "modification": "none for the public export",
+      "attribution": "OpenCarpet2 / CarpetEngine Contributors",
+      "redistribution": true
+    },
+    {
+      "path": "games/salt-meadow/packs/salt-meadow-starter.carpetpack/assets/terrain.textures.png",
+      "sha256": "8605fafc06c7814d3fbabfcfd055fb77c1564fd4dcecb062f9c1ef2048e2bf92",
+      "class": "ORIGINAL_PROJECT",
+      "author": "OpenCarpet2 Contributors",
+      "source": "Generated deterministically from original clean-room games/salt-meadow/landscape.py & build_sample.py via experiments/carpetpack-v2/build_carpetpack_v2.py --game salt-meadow",
+      "license": "MIT OR Apache-2.0",
+      "modification": "none for the public export",
+      "attribution": "OpenCarpet2 / CarpetEngine Contributors",
+      "redistribution": true
+    },
+    {
+      "path": "mods/neural-wizards/castle_rusher.carpetai",
+      "sha256": "c91d61cebd8890920e1e1932fbc1e3853f3306e55ccd78fe28fb66c7146c5965",
+      "class": "ORIGINAL_PROJECT",
+      "author": "OpenCarpet2 Contributors",
+      "source": "Trained from scratch via clean-room crates/sim-env BC + Self-Play PPO (tools/ai-training/train_carpet_ai.py) under honest Fog-of-War/LOS perception and Contextual Smart Ping conditioning",
+      "license": "MIT OR Apache-2.0",
+      "modification": "quantized INT8 CPAI v1 checkpoint",
+      "attribution": "OpenCarpet2 / CarpetEngine Contributors",
+      "redistribution": true
+    },
+    {
+      "path": "mods/neural-wizards/coop_wingman.carpetai",
+      "sha256": "49cccb83621fa400d1024eec26f0165bcfb97df040e5e42791b4e29a1461f63a",
+      "class": "ORIGINAL_PROJECT",
+      "author": "OpenCarpet2 Contributors",
+      "source": "Trained from scratch via clean-room crates/sim-env BC + Self-Play PPO (tools/ai-training/train_carpet_ai.py) under honest Fog-of-War/LOS perception and Contextual Smart Ping conditioning",
+      "license": "MIT OR Apache-2.0",
+      "modification": "quantized INT8 CPAI v1 checkpoint",
+      "attribution": "OpenCarpet2 / CarpetEngine Contributors",
+      "redistribution": true
+    },
+    {
+      "path": "mods/neural-wizards/duelist.carpetai",
+      "sha256": "c4372a91766d2b7c731f27ade3013edcf0cc1febd81b878c5f79054a62f75ade",
+      "class": "ORIGINAL_PROJECT",
+      "author": "OpenCarpet2 Contributors",
+      "source": "Trained from scratch via clean-room crates/sim-env BC + Self-Play PPO (tools/ai-training/train_carpet_ai.py) under honest Fog-of-War/LOS perception and Contextual Smart Ping conditioning",
+      "license": "MIT OR Apache-2.0",
+      "modification": "quantized INT8 CPAI v1 checkpoint",
+      "attribution": "OpenCarpet2 / CarpetEngine Contributors",
+      "redistribution": true
+    },
+    {
+      "path": "tools/launcher/carpet.svg",
+      "sha256": "2a48405c239a2c53e48eeb90c278183a02c397c62fa6f40d4a210f8d2527153d",
+      "class": "ORIGINAL_PROJECT",
+      "author": "MagicCarpet Contributors",
+      "source": "Original vector drawing for the OpenCarpet2 launcher",
+      "license": "MIT OR Apache-2.0",
+      "modification": "none for the public export",
+      "attribution": "MagicCarpet Contributors",
+      "redistribution": true
+    }
+  ]
+}

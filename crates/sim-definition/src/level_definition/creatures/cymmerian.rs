@@ -1,0 +1,81 @@
+use serde::{Deserialize, Serialize};
+
+/// Cymmerian ordinary body and the small bodies produced by its real death
+/// split. Descriptor and sprite selectors belong to the source adapter.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct CymmerianClassProperties {
+    pub max_life: i32,
+    pub initial_mana: i32,
+    pub minimum_speed: i16,
+    pub maximum_speed: i16,
+    pub initial_speed: i16,
+    pub attack_damage: u16,
+    pub projectile_damage: u16,
+    pub collision_half_width: i16,
+    pub collision_half_height: i16,
+    /// Descriptor subtype, the source58350 turn clamp.
+    pub turn_limit: i16,
+    /// Descriptor word4, ignored by source58350.
+    pub turn_response: i16,
+    pub ground_clearance: i16,
+    pub descent: i16,
+    pub maximum_slope: i32,
+    pub terrain_mask: u32,
+    pub scan_period: u8,
+    pub target_range: u32,
+    pub target_half_angle: i16,
+    pub behavior_flags: u8,
+    pub split_count: u8,
+    pub split_max_life: i32,
+    pub split_minimum_speed: i16,
+    pub split_maximum_speed: i16,
+    pub split_speed_bonus: i16,
+    pub split_attack_damage: u16,
+    pub split_half_extent: i16,
+    /// Split descriptor subtype, the source58350 turn clamp.
+    pub split_turn_limit: i16,
+    /// Split descriptor word4, ignored by source58350.
+    pub split_turn_response: i16,
+    pub split_descent: i16,
+    pub split_maximum_slope: i32,
+    pub split_scan_period: u8,
+    pub split_target_range: u32,
+    pub split_target_half_angle: i16,
+}
+
+/// Pinned sub_4CE00/sub_28CE0 and descriptors92/95.
+pub const CYMMERIAN_CLASS_PROPERTIES: CymmerianClassProperties = CymmerianClassProperties {
+    max_life: 7500,
+    initial_mana: 3750,
+    minimum_speed: 60,
+    maximum_speed: 20,
+    initial_speed: 60,
+    attack_damage: 300,
+    projectile_damage: 500,
+    collision_half_width: 384,
+    collision_half_height: 384,
+    turn_limit: 113,
+    turn_response: 5,
+    ground_clearance: 0,
+    descent: -32,
+    maximum_slope: 20,
+    terrain_mask: u32::MAX,
+    scan_period: 20,
+    target_range: 3072,
+    target_half_angle: 682,
+    behavior_flags: 5,
+    split_count: 3,
+    split_max_life: 80,
+    split_minimum_speed: 35,
+    split_maximum_speed: 60,
+    split_speed_bonus: 50,
+    split_attack_damage: 15000,
+    split_half_extent: 32,
+    split_turn_limit: 170,
+    split_turn_response: 5,
+    split_descent: -256,
+    split_maximum_slope: 512,
+    split_scan_period: 16,
+    split_target_range: 4096,
+    split_target_half_angle: 1024,
+};

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Flight log · Campaign playtests</title>
+<style>
+:root{color-scheme:dark;font:15px/1.5 system-ui;background:#101b22;color:#e4edf0}
+body{max-width:1240px;margin:3rem auto;padding:0 4%}
+h1{font:normal 2.5rem Georgia,serif;margin-bottom:0}
+h2{font-size:1.1rem;color:#f0c887;font-weight:500}
+a,strong{color:#90dbc2}p,small{color:#b0c2cc}small{display:block;max-width:21rem;overflow-wrap:anywhere}
+div{overflow:auto;max-height:72vh;border-block:1px solid #405460}
+table{width:100%;border-collapse:collapse;text-align:left;font-variant-numeric:tabular-nums}
+th,td{padding:.75rem;border-bottom:1px solid #263741}
+thead{position:sticky;top:0;background:#233641;color:#cadee2;font-size:.85rem}
+tbody th{text-transform:capitalize;font-weight:500;min-width:10rem}
+tbody tr:hover{background:#172a35}
+[data-status$="ailed"] strong{color:#ff9f89}
+[data-status="Review"] strong{color:#f0c887}
+code{color:#dce9ee;overflow-wrap:anywhere}
+</style>
+<h1>Flight log</h1>
+<h2>{{header}}</h2>
+<p>{{details}}</p>
+<p>Wins require a completed exit and a matching replay. All started flights count toward the rate, including failed checks.</p>
+<div tabindex="0" role="region" aria-label="Playtest results">
+<table>
+<thead><tr><th>Mission</th><th>Mode · seed</th><th>Replay</th><th>Frames</th><th>Stages</th><th>Castle</th><th>Tiles per pilot</th><th>Cast presses</th><th>Life drops</th><th>Still</th><th>Trace</th></tr></thead>
+<tbody>{{rows}}</tbody>
+</table>
+</div>
+<p>Stages follow the primary objective display. Castle shows the leader’s highest stage and peak stored mana.
+Steering changes count neural partner frames that differ from scripted steering at the same position. Cast presses count attempts. Life drops count turns with a decrease per pilot.
+Still shows the longest pause in horizontal movement while alive and free to move. Review flags pauses of 100 frames and flights of at least 200 frames with the same strafe direction on 90% or more of inputs.</p>
+<p>Run <code>target/release/examples/campaign_swarm --replay path/to/trace.json</code> from the checkout with the same installed content.
+<a href="summary.json">Flight details</a> · <a href="totals.json">Totals</a></p>
+</html>

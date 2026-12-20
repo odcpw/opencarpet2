@@ -1,0 +1,27 @@
+{
+  "schema": "authored-menu-cache/v1",
+  "startup": {
+    "background": [19, 42, 31, 255], "button": [51, 90, 53, 255], "hover": [116, 153, 103, 255], "text": [255, 241, 186, 255],
+    "buttons": [
+      {"action":"play_game", "label":"EXPLORE", "x":40, "y":90, "width":120, "height":18},
+      {"action":"load_game", "label":"LOAD", "x":40, "y":112, "width":120, "height":18},
+      {"action":"quit", "label":"QUIT", "x":40, "y":134, "width":120, "height":18}
+    ]
+  },
+  "campaign": {
+    "background": [21, 55, 47, 255], "button": [51, 90, 53, 255], "hover": [116, 153, 103, 255], "text": [255, 241, 186, 255],
+    "buttons": [
+      {"action":"launch_mission", "label":"ENTER WORLD", "x":40, "y":90, "width":120, "height":18},
+      {"action":"save_game", "label":"SAVE", "x":40, "y":112, "width":120, "height":18},
+      {"action":"load_game", "label":"LOAD", "x":40, "y":134, "width":120, "height":18}
+    ]
+  },
+  "pause": {
+    "background": [10, 22, 18, 190], "button": [51, 90, 53, 255], "hover": [116, 153, 103, 255], "text": [255, 241, 186, 255],
+    "buttons": [
+      {"action":"play_game", "label":"RESUME", "x":40, "y":90, "width":120, "height":18},
+      {"action":"save_game", "label":"SAVE", "x":40, "y":112, "width":120, "height":18},
+      {"action":"load_game", "label":"LOAD", "x":40, "y":134, "width":120, "height":18}
+    ]
+  }
+}

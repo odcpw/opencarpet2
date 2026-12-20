@@ -1,0 +1,170 @@
+{
+  "schema": "flying-carpet-game-manifest/v1",
+  "game_id": "game.magic_carpet_2",
+  "window_title": "Magic Carpet II",
+  "gameplay_cache_path": "../../private/installed/mc2/gameplay",
+  "description": "The original single-player campaign from installed game data.",
+  "kind_badge": "MC2",
+  "default_pack": "classic",
+  "packages": [
+    {
+      "package_dir": "../../private/installed/mc2/campaign/level.magic_carpet_2.night_spire/package",
+      "owner_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.night_spire/environment",
+      "presentation_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.night_spire/presentation"
+    },
+    {
+      "package_dir": "../../private/installed/mc2/campaign/level.magic_carpet_2.payahandra_ruins/package",
+      "owner_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.payahandra_ruins/environment",
+      "presentation_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.payahandra_ruins/presentation"
+    },
+    {
+      "package_dir": "../../private/installed/mc2/campaign/level.magic_carpet_2.revealed_way/package",
+      "owner_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.revealed_way/environment",
+      "presentation_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.revealed_way/environment"
+    },
+    {
+      "package_dir": "../../private/installed/mc2/campaign/level.magic_carpet_2.spider_cave/package",
+      "owner_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.spider_cave/environment",
+      "presentation_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.spider_cave/environment"
+    },
+    {
+      "package_dir": "../../private/installed/mc2/campaign/level.magic_carpet_2.t_klom/package",
+      "owner_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.t_klom/environment",
+      "presentation_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.t_klom/environment"
+    },
+    {
+      "package_dir": "../../private/installed/mc2/campaign/level.magic_carpet_2.phyrydia/package",
+      "owner_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.phyrydia/environment",
+      "presentation_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.phyrydia/environment"
+    },
+    {
+      "package_dir": "../../private/installed/mc2/campaign/level.magic_carpet_2.perilium/package",
+      "owner_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.perilium/environment",
+      "presentation_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.perilium/environment"
+    },
+    {
+      "package_dir": "../../private/installed/mc2/campaign/level.magic_carpet_2.ul_buthnen/package",
+      "owner_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.ul_buthnen/environment",
+      "presentation_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.ul_buthnen/environment"
+    },
+    {
+      "package_dir": "../../private/installed/mc2/campaign/level.magic_carpet_2.evirith_gor/package",
+      "owner_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.evirith_gor/environment",
+      "presentation_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.evirith_gor/environment"
+    },
+    {
+      "package_dir": "../../private/installed/mc2/campaign/level.magic_carpet_2.cymmeria/package",
+      "owner_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.cymmeria/environment",
+      "presentation_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.cymmeria/environment"
+    },
+    {
+      "package_dir": "../../private/installed/mc2/campaign/level.magic_carpet_2.tropolos/package",
+      "owner_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.tropolos/environment",
+      "presentation_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.tropolos/environment"
+    },
+    {
+      "package_dir": "../../private/installed/mc2/campaign/level.magic_carpet_2.jaleen/package",
+      "owner_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.jaleen/environment",
+      "presentation_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.jaleen/environment"
+    },
+    {
+      "package_dir": "../../private/installed/mc2/campaign/level.magic_carpet_2.galiphur/package",
+      "owner_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.galiphur/environment",
+      "presentation_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.galiphur/environment"
+    },
+    {
+      "package_dir": "../../private/installed/mc2/campaign/level.magic_carpet_2.tunuk/package",
+      "owner_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.tunuk/environment",
+      "presentation_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.tunuk/environment"
+    },
+    {
+      "package_dir": "../../private/installed/mc2/campaign/level.magic_carpet_2.zyggogg/package",
+      "owner_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.zyggogg/environment",
+      "presentation_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.zyggogg/environment"
+    },
+    {
+      "package_dir": "../../private/installed/mc2/campaign/level.magic_carpet_2.darklava/package",
+      "owner_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.darklava/environment",
+      "presentation_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.darklava/environment"
+    },
+    {
+      "package_dir": "../../private/installed/mc2/campaign/level.magic_carpet_2.c_lannesh/package",
+      "owner_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.c_lannesh/environment",
+      "presentation_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.c_lannesh/environment"
+    },
+    {
+      "package_dir": "../../private/installed/mc2/campaign/level.magic_carpet_2.gleph/package",
+      "owner_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.gleph/environment",
+      "presentation_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.gleph/environment"
+    },
+    {
+      "package_dir": "../../private/installed/mc2/campaign/level.magic_carpet_2.baraghan/package",
+      "owner_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.baraghan/environment",
+      "presentation_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.baraghan/environment"
+    },
+    {
+      "package_dir": "../../private/installed/mc2/campaign/level.magic_carpet_2.ammyridia/package",
+      "owner_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.ammyridia/environment",
+      "presentation_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.ammyridia/environment"
+    },
+    {
+      "package_dir": "../../private/installed/mc2/campaign/level.magic_carpet_2.cresidan/package",
+      "owner_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.cresidan/environment",
+      "presentation_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.cresidan/environment"
+    },
+    {
+      "package_dir": "../../private/installed/mc2/campaign/level.magic_carpet_2.hodor/package",
+      "owner_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.hodor/environment",
+      "presentation_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.hodor/environment"
+    },
+    {
+      "package_dir": "../../private/installed/mc2/campaign/level.magic_carpet_2.jathnar/package",
+      "owner_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.jathnar/environment",
+      "presentation_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.jathnar/environment"
+    },
+    {
+      "package_dir": "../../private/installed/mc2/campaign/level.magic_carpet_2.malak/package",
+      "owner_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.malak/environment",
+      "presentation_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.malak/environment"
+    },
+    {
+      "package_dir": "../../private/installed/mc2/campaign/level.magic_carpet_2.uluth/package",
+      "owner_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.uluth/environment",
+      "presentation_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.uluth/environment"
+    },
+    {
+      "package_dir": "../../private/installed/mc2/campaign/level.magic_carpet_2.karakir/package",
+      "owner_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.karakir/environment",
+      "presentation_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.karakir/environment"
+    },
+    {
+      "package_dir": "../../private/installed/mc2/campaign/level.magic_carpet_2.ymbul/package",
+      "owner_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.ymbul/environment",
+      "presentation_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.ymbul/environment"
+    },
+    {
+      "package_dir": "../../private/installed/mc2/campaign/level.magic_carpet_2.pav_durivium/package",
+      "owner_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.pav_durivium/environment",
+      "presentation_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.pav_durivium/environment"
+    },
+    {
+      "package_dir": "../../private/installed/mc2/campaign/level.magic_carpet_2.beleem/package",
+      "owner_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.beleem/environment",
+      "presentation_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.beleem/environment"
+    },
+    {
+      "package_dir": "../../private/installed/mc2/campaign/level.magic_carpet_2.ommosyth/package",
+      "owner_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.ommosyth/environment",
+      "presentation_cache_path": "../../private/installed/mc2/campaign/level.magic_carpet_2.ommosyth/environment"
+    }
+  ],
+  "frontend": {
+    "menu_cache_dir": "../../private/installed/mc2/frontend/menu",
+    "media_cache_dir": "../../private/installed/mc2/frontend/media",
+    "speech_cache_dir": "../../private/installed/mc2/frontend/speech",
+    "title_music_path": "../../private/installed/mc2/frontend/media/audio/music-4.wav",
+    "hud_profile": "mc2-classic",
+    "hud_cache_dir": "../../private/installed/mc2/frontend/hud"
+  },
+  "save_namespace": "magiccarpet2-desktop"
+}

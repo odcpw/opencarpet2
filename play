@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+case "${1:-desktop}" in
+  -h|--help) echo 'Usage: ./play [desktop|browser|launcher] [player options]'; exit 0 ;;
+  launcher)
+    shift
+    app="${XDG_DATA_HOME:-$HOME/.local/share}/opencarpet2/app/OpenCarpet2"
+    if [[ ! -x "$app" ]]; then
+      echo 'Open the Linux release and choose Add to applications first. See tools/launcher/PLAY.md.' >&2
+      exit 1
+    fi
+    exec "$app" "$@" ;;
+  desktop) if (($#)); then shift; fi; exec "$root/clients/desktop/run-desktop.sh" "$@" ;;
+  browser) shift; exec "$root/clients/browser/run-original.sh" "$@" ;;
+  *) echo 'Usage: ./play [desktop|browser|launcher] [player options]' >&2; exit 2 ;;
+esac

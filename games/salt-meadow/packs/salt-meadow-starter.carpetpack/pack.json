@@ -1,0 +1,15 @@
+{
+  "schema": "carpet-visual-pack/v2",
+  "id": "salt-meadow-upscaled",
+  "name": "Salt Meadow Upscaled",
+  "version": "1",
+  "author": "MagicCarpet",
+  "game_id": "game.sample_authored_demo",
+  "banks": {},
+  "assets": {
+    "terrain.textures": "assets/terrain.textures.png",
+    "sky.panorama": "assets/sky.panorama.png",
+    "presentation.creature.goat.sprite": "assets/presentation.creature.goat.sprite.png",
+    "presentation.spell.fireball.projectile_asset": "assets/presentation.spell.fireball.projectile_asset.png"
+  }
+}

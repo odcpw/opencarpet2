@@ -1,0 +1,9 @@
+# Match the oldest glibc required by the desktop executable. Only SDK tools
+# and public library sources enter this throwaway runtime build.
+FROM docker.io/library/ubuntu:22.04@sha256:b682e31336cc8e0a73ed91ab32b7a95e32591c5ff09994490a20accf9b3600f9
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    build-essential pkg-config zlib1g-dev libxft-dev libxss-dev libxext-dev \
+    libxrandr-dev libxinerama-dev libxfixes-dev libxcursor-dev libxi-dev \
+    libxkbcommon-dev libwayland-dev wayland-protocols libegl-dev libgl-dev \
+    libasound2-dev libpulse-dev libudev-dev libdbus-1-dev && rm -rf /var/lib/apt/lists/*
+WORKDIR /build

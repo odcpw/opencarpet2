@@ -1,0 +1,167 @@
+.voyage {
+  --edge: #ddba7759;
+  --gold: #ffdb94;
+  font-family: system-ui, sans-serif;
+}
+.voyage .panel,
+.voyage .gate-hud {
+  background: linear-gradient(#0e1722f2, #07131ed9);
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  box-shadow: 0 4px 12px #0002;
+}
+.voyage .gate-hud {
+  text-align: center;
+  position: fixed;
+  left: 50%;
+  top: 16px;
+  transform: translateX(-50%);
+  padding: 0.75em 4em 0.75em 1.2em;
+  white-space: nowrap;
+  pointer-events: none;
+  max-width: 100vw;
+}
+.gate-hud b {
+  font:
+    1.2rem Georgia,
+    serif;
+  color: var(--gold);
+  white-space: pre-wrap;
+}
+.gate-hud span {
+  font-size: 0.9em;
+  color: #fbf5dd;
+  display: block;
+  margin-top: 0.35em;
+}
+.gate-hud small {
+  position: absolute;
+  top: 1.1em;
+  right: 1em;
+  font-variant-numeric: tabular-nums;
+  color: var(--gold);
+}
+.voyage .top-left {
+  font-size: 11px;
+  line-height: 1.6;
+}
+.voyage #realm {
+  font:
+    1.35rem Georgia,
+    serif;
+}
+.voyage #ai,
+.voyage #fps {
+  display: none;
+}
+.voyage #radar {
+  height: 135px;
+  width: 135px;
+  border-radius: 50%;
+  margin-top: 10px;
+}
+.voyage .bar span {
+  background: linear-gradient(90deg, #b04634, #ff9563);
+}
+.voyage .mana span {
+  background: linear-gradient(90deg, #338295, #92e5df);
+}
+.voyage .spells button {
+  padding: 6px 10px;
+  background: #1b2831;
+  border-color: #d8b57444;
+}
+.voyage .spells button.active {
+  background: #ffd584;
+  color: #311e11;
+}
+.voyage .active small {
+  color: #543c22;
+}
+.voyage .reticle {
+  pointer-events: none;
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: 12px;
+  height: 12px;
+  border: 1px solid #fff2c7d6;
+  box-shadow: 0 0 4px #0007;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+.voyage .ending {
+  padding: 2rem 3rem;
+  background: #0e1921;
+  border: 1px solid #9f7948;
+  text-align: center;
+  color: #f2d596;
+  border-radius: 12px;
+}
+.voyage .ending::backdrop {
+  background: #03071073;
+}
+.voyage .ending h1 {
+  font:
+    2.5rem Georgia,
+    serif;
+  margin: 0 0 30px;
+}
+.voyage .ending a {
+  display: inline-block;
+  padding: 12px;
+  background: #ffc981;
+  color: #211716;
+  text-decoration: none;
+  border-radius: 4px;
+}
+.voyage .ending a + a {
+  background: transparent;
+  color: #ffc981;
+}
+@media (max-width: 1170px) {
+  .voyage .bottom-left {
+    bottom: 110px;
+  }
+  .voyage #radar {
+    width: 105px;
+    height: 105px;
+  }
+}
+@media (max-width: 880px) {
+  .voyage .top-left {
+    display: none;
+  }
+  .voyage .gate-hud {
+    left: 10px;
+    transform: none;
+    top: 8px;
+    font-size: 11px;
+  }
+  .gate-hud b {
+    font-size: 1rem;
+  }
+  .voyage .spells {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .voyage .bottom-left {
+    bottom: 132px;
+  }
+  .voyage #radar {
+    width: 70px;
+    height: 70px;
+  }
+}
+@media (max-width: 510px) {
+  .voyage .top-right {
+    top: 96px;
+  }
+  .voyage .gate-hud {
+    white-space: normal;
+    max-width: 94vw;
+  }
+  .voyage .bottom-left {
+    font-size: 10px;
+  }
+}

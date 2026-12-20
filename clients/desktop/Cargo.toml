@@ -1,0 +1,34 @@
+[package]
+name = "magiccarpet2-desktop"
+version = "0.2.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+build = "build.rs"
+
+[dependencies]
+serde = { version = "=1.0.229", features = ["derive"] }
+sha2 = "=0.10.9"
+serde_json = "=1.0.149"
+sim-ai-policy = { path = "../../crates/sim-ai-policy" }
+sim-capi = { path = "../../crates/sim-capi" }
+sim-core = { path = "../../crates/sim-core" }
+
+[workspace]
+
+[profile.dev]
+debug = 1
+codegen-units = 1
+
+[profile.release]
+codegen-units = 1
+
+[lib]
+name = "mc2_frontend"
+path = "src/web_frontend.rs"
+crate-type = ["cdylib"]
+test = false
+doctest = false
+
+[features]
+browser-frontend = []

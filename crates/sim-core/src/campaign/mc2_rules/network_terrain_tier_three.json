@@ -1,0 +1,6 @@
+[
+  {"kind":"volcano",      "max_life":43,  "lifetime":17, "damage":2051, "half_width":7,    "half_height":16384},
+  {"kind":"lowering_ring","max_life":40,  "lifetime":21, "damage":2051, "half_width":2304, "half_height":8192},
+  {"kind":"earthquake",   "max_life":128, "lifetime":23, "damage":2051, "half_width":1024, "half_height":16384},
+  {"kind":"tremor",       "max_life":120, "lifetime":31, "damage":2051, "half_width":1280, "half_height":2048}
+]

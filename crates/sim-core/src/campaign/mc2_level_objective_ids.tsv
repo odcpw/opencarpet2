@@ -1,0 +1,17 @@
+# Private MC2-owned stable semantic objective identities for qualified Levels 1-3.
+# external_level	objective_slot	level_objective_id	condition_access	package_witness
+1	0	objective.reach.my_beacon	session_reset	no
+1	1	objective.reach.foot_of_spire	session_reset	yes
+1	2	objective.clear.spire_archers	session_reset	yes
+1	3	objective.charge.first_castle	session_reset	no
+1	4	objective.clear.lethal_fireflies	session_reset	no
+2	0	objective.reach.sight_beacon	session_reset	no
+2	1	objective.defeat.nyphur	read_only	yes
+2	2	objective.clear.plague_bees	session_reset	no
+2	3	objective.reach.payahandra_ruins	session_reset	yes
+2	4	objective.clear.payahandra_vaults	read_only	no
+3	0	objective.clear.undead_horde	session_reset	no
+3	1	objective.clear.guardian_dragons	session_reset	yes
+3	2	objective.charge.reveal_entrance	session_reset	yes
+3	3	objective.reach.revealed_way	session_reset	no
+3	4	objective.clear.final_bees	session_reset	no

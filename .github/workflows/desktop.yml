@@ -1,0 +1,40 @@
+name: Verify published desktop downloads
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.repository == 'odcpw/opencarpet2' && github.ref_type == 'tag'
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            archive: OpenCarpet2-linux-x86_64.tar.gz
+          - os: windows-2025
+            archive: OpenCarpet2-windows-x64.zip
+          - os: macos-15
+            archive: OpenCarpet2-macOS-arm64.zip
+          - os: macos-15-intel
+            archive: OpenCarpet2-macOS-x64.zip
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Fetch package and checksum from this tag
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACKAGE: ${{ matrix.archive }}
+        run: |
+          gh release download "$GITHUB_REF_NAME" --pattern "$PACKAGE" --pattern "$PACKAGE.sha256"
+      - name: Check installer, packaged runtime and native player
+        run: python tools/launcher/check_release.py ${{ matrix.archive }}

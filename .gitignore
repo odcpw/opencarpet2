@@ -1,0 +1,27 @@
+# Owner-supplied data and generated assets
+/private/
+.generated/
+
+# Local environment, editors, and agent tools
+.env
+/.agents/
+/.aws/
+/.beads/
+/.claude/
+/.codex/
+.DS_Store
+Thumbs.db
+
+# Build products
+target/
+node_modules/
+dist/
+dist-hub/
+dist-original/
+artifacts/
+.vite/
+__pycache__/
+*.py[cod]
+*.so
+*.a
+*.o

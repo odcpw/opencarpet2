@@ -1,0 +1,12 @@
+{
+  "schema": "flying-carpet-game-manifest/v1",
+  "game_id": "game.sky_citadel",
+  "window_title": "Sky Citadel",
+  "description": "Pilot a courier carpet across the Glasswake Archipelago and reopen its signal relay.",
+  "version": "0.1.0",
+  "kind_badge": "Authored",
+  "default_pack": "classic",
+  "packages": [{"package_dir": ".generated/archipelago_01"}],
+  "save_namespace": "sky-citadel",
+  "smoke_replay": "smoke-input.json"
+}

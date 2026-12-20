@@ -1,0 +1,14 @@
+[package]
+name = "sim-terrain-presentation"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[build-dependencies]
+# Preserve the dependency graph recorded in the existing lockfiles.
+sha2 = "=0.10.9"
