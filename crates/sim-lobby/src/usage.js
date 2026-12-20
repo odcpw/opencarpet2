@@ -8,9 +8,12 @@
   if (params.has('folder') || params.get('counts') === 'off' ||
       navigator.globalPrivacyControl || navigator.doNotTrack === '1' || navigator.webdriver) return;
   const endpoint = new URL('/api/count', hub ? location.origin : config.endpoint);
+  // A split DNS name can resolve to a local device. Never ask for local
+  // network access for analytics. Same-origin hub reports stay on the hub.
+  const route = endpoint.origin === location.origin ? {} : { targetAddressSpace: 'public' };
   function count(body) {
     try {
-      void fetch(endpoint, { method: 'POST', body, credentials: 'omit', mode: 'cors',
+      void fetch(endpoint, { ...route, method: 'POST', body, credentials: 'omit', mode: 'cors',
         referrerPolicy: 'no-referrer', redirect: 'error', keepalive: true,
         priority: 'low', signal: AbortSignal.timeout(5000) }).catch(() => {});
     } catch { /* Counts must never interrupt play. */ }
