@@ -102,6 +102,7 @@ The full DOS credits for [*Magic Carpet*](https://www.mobygames.com/game/361/mag
 - **[Tomáš Veselý](https://github.com/turican0) and the [remc2](https://github.com/turican0/remc2) contributors**, for reverse engineering *Magic Carpet II*. Thanks also to **[Tim Hobbs](https://github.com/thobbsinteractive) and the [Magic Carpet 2 HD](https://github.com/thobbsinteractive/magic-carpet-2-hd) team** for carrying that work forward. Their research helped me check how the original game behaved.
 - **[Jeff Emanuel](https://github.com/Dicklesworthstone)** ([@doodlestein](https://x.com/doodlestein)), for the tools I used along the way.
 - **Tibo** ([@thsottiaux](https://x.com/thsottiaux)), for the many, many Codex limit resets.
+- **Thomas Ricouard** ([@Dimillian](https://x.com/Dimillian)), for the stunning effects.
 
 ## License and clean-room provenance
 
