@@ -334,6 +334,15 @@ impl Rooms {
             }
         }
     }
+    pub(crate) fn launch_sockets(&self, code: &str) -> Vec<u64> {
+        let Some(r) = self.entries.get(code) else {
+            return vec![];
+        };
+        let mut sockets: Vec<_> = r.peers.iter().map(|(&id, p)| (p.player.slot, id)).collect();
+        sockets.sort_unstable();
+        sockets.into_iter().map(|(_, id)| id).collect()
+    }
+
     pub fn launch(&mut self, code: &str, id: u64) -> Result<Vec<Player>, &'static str> {
         let r = self.entries.get_mut(code).ok_or("room not found")?;
         if !r.peers.get(&id).is_some_and(|p| p.player.host) {

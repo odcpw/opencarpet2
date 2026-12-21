@@ -1,22 +1,25 @@
-//! Optional daily counters for the hosted demo. No request metadata, identifiers
-//! or event log. Only the game server can count a match or its human seats.
+//! Optional daily totals and short, anonymous room histories for the hosted demo.
+use crate::diagnostics::{self, Event, History};
 use std::{
     collections::BTreeMap,
     fs, io,
     path::Path,
     sync::mpsc::{self, SyncSender},
     thread,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 type Days = BTreeMap<u64, BTreeMap<String, u64>>;
 
 pub(crate) struct Usage {
     origin: String,
-    queue: SyncSender<String>,
+    queue: SyncSender<Event>,
 }
 
 fn allowed(key: &str, from_hub: bool) -> bool {
+    if diagnostics::valid(key, from_hub) {
+        return true;
+    }
     if from_hub {
         return matches!(
             key,
@@ -73,14 +76,21 @@ impl Usage {
         if !(from_hub || origin == self.origin) || !allowed(key, from_hub) {
             return false;
         }
-        self.queue.try_send(key.to_owned()).is_ok()
+        self.queue.try_send(Event::Count(key.to_owned())).is_ok()
     }
 
-    pub(crate) fn launch(&self, pvp: bool, humans: usize) {
-        if (1..=4).contains(&humans) {
-            let mode = if pvp { "pvp" } else { "coop" };
-            let _ = self.queue.try_send(format!("{mode}.{humans}"));
+    pub(crate) fn launch(&self, pvp: bool, sockets: Vec<u64>) {
+        if (1..=4).contains(&sockets.len()) {
+            let _ = self
+                .queue
+                .try_send(Event::Launch(pvp, sockets, Instant::now()));
         }
+    }
+
+    pub(crate) fn seat(&self, socket: u64, step: &'static str) {
+        let _ = self
+            .queue
+            .try_send(Event::Seat(socket, step, Instant::now()));
     }
 }
 
@@ -94,25 +104,76 @@ fn day() -> u64 {
 
 fn increment(days: &mut Days, date: u64, key: String) {
     let counts = days.entry(date).or_default();
+    // Coordinates have many valid combinations. Bound distinct signatures,
+    // while preserving category totals if more arrive on a busy day.
+    let key = if (key.starts_with("fault.") || key.starts_with("mp.fault."))
+        && !counts.contains_key(&key)
+        && counts
+            .keys()
+            .filter(|k| k.starts_with("fault.") || k.starts_with("mp.fault."))
+            .count()
+            >= 48
+    {
+        let (prefix, rest) = key
+            .strip_prefix("mp.")
+            .map_or(("", key.as_str()), |s| ("mp.", s));
+        format!(
+            "{}overflow.{}",
+            prefix,
+            rest.split('.').nth(1).unwrap_or("unknown")
+        )
+    } else {
+        key
+    };
     let value = counts.entry(key).or_default();
     *value = value.saturating_add(1);
 }
 
-// Bound both memory and writes under load. A slow disk never blocks a game worker.
-fn write_batches(rx: &mpsc::Receiver<String>, path: &Path, mut days: Days) {
+fn persist(path: &Path, data: &impl serde::Serialize) {
     let temp = path.with_extension("tmp");
-    while let Ok(key) = rx.recv() {
-        let today = day();
-        increment(&mut days, today, key);
+    if let Err(err) = fs::write(&temp, serde_json::to_vec(data).expect("demo counters"))
+        .and_then(|()| fs::rename(&temp, path))
+    {
+        eprintln!("sim-lobby: cannot persist demo counts: {err}");
+    }
+}
+
+// Bound both memory and writes under load. A slow disk never blocks a game worker.
+fn write_batches(rx: &mpsc::Receiver<Event>, path: &Path, mut days: Days) {
+    let rooms = path.with_file_name("usage-rooms.json");
+    let mut history: History = fs::read(&rooms)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    while let Ok(first) = rx.recv() {
+        let mut changed = history.prune(day());
+        let mut totals = false;
+        let mut apply = |event| match event {
+            Event::Count(key) => {
+                increment(&mut days, day(), key);
+                totals = true;
+            }
+            Event::Launch(pvp, sockets, at) => {
+                let mode = if pvp { "pvp" } else { "coop" };
+                increment(&mut days, day(), format!("{mode}.{}", sockets.len()));
+                history.launch(day(), pvp, sockets, at);
+                changed = true;
+                totals = true;
+            }
+            Event::Seat(socket, step, at) => changed |= history.note(socket, step, at),
+        };
+        apply(first);
         thread::sleep(Duration::from_millis(500));
-        for key in rx.try_iter().take(512) {
-            increment(&mut days, day(), key);
+        for event in rx.try_iter().take(512) {
+            apply(event);
         }
-        days.retain(|d, _| d.saturating_add(90) > today);
-        if let Err(err) = fs::write(&temp, serde_json::to_vec(&days).expect("counter map"))
-            .and_then(|()| fs::rename(&temp, path))
-        {
-            eprintln!("sim-lobby: cannot persist aggregate counts: {err}");
+        if totals {
+            let today = day();
+            days.retain(|d, _| d.saturating_add(90) > today);
+            persist(path, &days);
+        }
+        if changed {
+            persist(&rooms, &history);
         }
     }
 }
@@ -145,12 +206,23 @@ mod tests {
         assert!(!usage.receive("https://hub.test", hub, "pvp.2"));
         assert!(usage.receive("https://hub.test", hub, "mp.flight"));
         assert!(usage.receive("https://pages.test", hub, "first.3"));
-        usage.launch(false, 1);
-        usage.launch(true, 4);
-        usage.launch(true, 5);
-        assert_eq!(
-            rx.try_iter().collect::<Vec<_>>(),
-            ["mp.flight", "first.3", "coop.1", "pvp.4"]
-        );
+        usage.launch(false, vec![1]);
+        usage.launch(true, vec![2, 3, 4, 5]);
+        usage.launch(true, vec![0; 5]);
+        assert!(matches!(rx.try_recv(),Ok(Event::Count(s)) if s=="mp.flight"));
+        assert!(matches!(rx.try_recv(),Ok(Event::Count(s)) if s=="first.3"));
+        assert!(matches!(rx.try_recv(),Ok(Event::Launch(false,s,_)) if s.len()==1));
+        assert!(matches!(rx.try_recv(),Ok(Event::Launch(true,s,_)) if s.len()==4));
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn trace_cardinality_is_bounded() {
+        let mut days = Days::new();
+        for x in 1..=200 {
+            increment(&mut days, 1, format!("fault.fatal.load.script.p1:{x}"));
+        }
+        assert_eq!(days[&1].len(), 49);
+        assert_eq!(days[&1]["overflow.fatal"], 152);
     }
 }

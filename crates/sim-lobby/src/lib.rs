@@ -1,6 +1,7 @@
 //! Single-port lobby and WebSocket relay. Game simulation remains in the peers.
 #![forbid(unsafe_code)]
 
+mod diagnostics;
 mod feedback;
 mod http;
 mod leaderboard;

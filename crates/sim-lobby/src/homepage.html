@@ -1239,6 +1239,7 @@ function enterGame(url, status, activity, keepPresence = true) {
     frame.focus();
   });
   $('flight-activity').textContent = activity;
+  window.demoRoomStep?.(ws, 'display', frame);
   if (!reuse) {
     frame.src = target.href;
     $('game-view').append(frame);
@@ -1256,6 +1257,7 @@ function enterGame(url, status, activity, keepPresence = true) {
 }
 
 function returnToHub() {
+  window.demoRoomStep?.(ws, 'return');
   $('flight-frame')?.remove();
   $('game-view').classList.add('hidden');
   document.body.classList.remove('in-flight');
@@ -1732,6 +1734,7 @@ function join(code, name, retry = 0) {
         }
         const u = campaignUrl();
         u.searchParams.set('coop', room.code);
+        window.demoRoomStep?.(current, 'loading');
         try {
           if (health.mc2_pool?.enabled) $('launch-info').textContent = 'Connecting to your MC2 server…';
           const sid = await campaignSession({ kind: 'coop', room: room.code, player: participants[mySlot].name });
@@ -1739,9 +1742,11 @@ function join(code, name, retry = 0) {
           if (sid) u.searchParams.set('sid', sid);
         } catch (err) {
           $('launch-info').textContent = '';
+          window.demoRoomStep?.(current, 'session_error');
           $('lobby-error').textContent = err.message || String(err);
           return;
         }
+        window.demoRoomStep?.(current, 'admitted');
         u.searchParams.set('slot', String(mySlot));
         const label = room.mode === RETAIL_PVP ? 'Original MC2 PvP' : 'Co-op';
         $('launch-info').textContent = 'Launching ' + label + '… ';

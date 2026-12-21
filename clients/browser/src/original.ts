@@ -322,6 +322,7 @@ const roomFlight = hubCampaign && hasCoopSlot ? window.frameElement : null;
 let flightMission = 0;
 let presentedRevision: number | null = null;
 let completedFlight = false;
+let lastDiagnosticPhase: string | undefined;
 
 function flightEvent(solo: string, room: string): void {
   if (demoFlight) window.dispatchEvent(new CustomEvent('carpet-play', {detail: solo}));
@@ -1411,11 +1412,13 @@ async function openFlightStream(): Promise<void> {
     const opened = await OriginalStream.open<BridgeState>(url).catch(() => undefined);
     if (!opened) return;
     if (leavingPage || !connected) { opened.close(); return; }
+    if (roomFlight) flightEvent('', stream ? 'resumed' : 'stream');
     stream = opened;
     lastSentInput = '';
     opened.ondisconnect = () => {
       if (stream !== opened) return;
       if (opened.phaseChanged) return;
+      if (roomFlight && !leavingPage) flightEvent('', 'lost');
       if (landscapeInput()) clearInput();
       else lastSentInput = '';
       if (playing && !leavingPage) requestInputFlush(true);
@@ -1457,6 +1460,11 @@ let briefingTrack: number | undefined;
 async function nativeFrontendChanged(reply: NativeFrontendReply): Promise<void> {
   if (!nativeMode || leavingPage) return;
   if (staticCampaign) {
+    if (demoFlight && reply.phase !== lastDiagnosticPhase) {
+      lastDiagnosticPhase = reply.phase;
+      if (reply.phase === 'title') flightEvent('menu', '');
+      if (reply.phase === 'mission_select') flightEvent('map', '');
+    }
     const music = (reply.phase === 'title' || reply.phase === 'mission_select' || reply.phase === 'results')
       && reply.music !== false && reply.command !== 6;
     if (music && titleMusicButton.hidden) {
@@ -1505,6 +1513,7 @@ async function nativeFrontendChanged(reply: NativeFrontendReply): Promise<void> 
     if ((reply.command ?? 0) >= 8) { meter?.wait('mission'); return; }
     const restored = reply.phase === 'paused' && reply.asset_revision !== loadedAssetRevision;
     if (reply.command === 6 || restored) {
+      if (demoFlight) flightEvent('load', '');
       // Pausing alone can leave the entire title track downloading.
       titleMusic.removeAttribute('src');
       titleMusic.load();
@@ -1663,7 +1672,9 @@ function hideMenu(): void {
 function fail(error: unknown): void {
   // Navigation cancels pending HTTP reads. It is not a failure of the next page.
   if (leavingPage || lastFeedbackError !== null) return;
-  flightEvent('error', presentedRevision === null ? 'load_error' : 'crash');
+  // Keep the failure local. Only the hosted page has a sanitizing listener.
+  if (demoFlight || roomFlight)
+    window.dispatchEvent(new CustomEvent('carpet-fatal', { detail: error }));
   const failure = error instanceof Error && error.name === 'Error' ? error.message : String(error);
   lastFeedbackError = failure;
   console.error(error);
@@ -3185,6 +3196,7 @@ async function boot(): Promise<void> {
       if (tributeRequested) primeFlightMaterials('night');
     }
     let status: BridgeStatus | null = null;
+    if (roomFlight) flightEvent('', 'module');
     if (isCoop) showBootLoading(
       isSoloLaunch ? 'Magic Carpet II' : `Room ${coopCode}`,
       isSoloLaunch ? 'Preparing mission…' : `Joining as Wizard ${(coopSlot ?? 0) + 1}…`,

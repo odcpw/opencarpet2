@@ -33,6 +33,7 @@ pub(crate) fn serve(
     };
     let mut joined = false;
     let mut left = false;
+    let mut closed = false;
     if relay {
         joined = shared
             .rooms
@@ -114,6 +115,21 @@ pub(crate) fn serve(
                             Some("invalid ready value")
                         }
                     }
+                    "diagnostic" if joined => {
+                        if let Some(usage) = &shared.usage
+                            && let Some(step) = message
+                                .get("step")
+                                .and_then(Value::as_str)
+                                .and_then(crate::diagnostics::client_step)
+                        {
+                            // Serialize against launch so fast clients cannot race the roster.
+                            let rooms = shared.rooms.lock().expect("rooms lock");
+                            if rooms.info(code).is_some_and(|room| room.state == "in_game") {
+                                usage.seat(id, step);
+                            }
+                        }
+                        None
+                    }
                     "chat" if joined => {
                         shared.rooms.lock().expect("rooms lock").chat(
                             code,
@@ -138,7 +154,11 @@ pub(crate) fn serve(
                 .lock()
                 .expect("rooms lock")
                 .relay(code, id, &bytes),
-            Ok(Some(WebSocketFrame::Close(_))) | Err(_) => break,
+            Ok(Some(WebSocketFrame::Close(_))) => {
+                closed = true;
+                break;
+            }
+            Err(_) => break,
             Ok(_) => {}
         }
         if !joined && Instant::now() >= deadline {
@@ -151,6 +171,22 @@ pub(crate) fn serve(
         if relay {
             rooms.relay_leave(code, id);
         } else if let Some(player) = rooms.leave(code, id) {
+            if let Some(usage) = &shared.usage {
+                usage.seat(
+                    id,
+                    if left {
+                        "leave"
+                    } else if closed {
+                        "closed"
+                    } else if shared.stop.load(Ordering::Relaxed) {
+                        "shutdown"
+                    } else if failed.load(Ordering::Relaxed) {
+                        "backpressure"
+                    } else {
+                        "transport"
+                    },
+                );
+            }
             if let Some(pool) = &shared.mc2_pool
                 && let Some(room) = rooms.info(code)
                 && room.player_count == 0
@@ -176,7 +212,7 @@ fn launch_room(shared: &Shared, code: &str, id: u64) -> Result<(), &'static str>
     let roster = rooms.launch(code, id)?;
     let room = rooms.info(code).expect("launched room");
     if let Some(usage) = &shared.usage {
-        usage.launch(room.is_pvp(), roster.len());
+        usage.launch(room.is_pvp(), rooms.launch_sockets(code));
     }
     let names: Vec<_> = roster.iter().map(|p| p.name.as_str()).collect();
     // MC2 campaign admission records each participant's launch in the session API.

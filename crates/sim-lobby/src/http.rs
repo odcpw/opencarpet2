@@ -800,7 +800,7 @@ pub(crate) fn serve(mut stream: TcpStream, shared: &Arc<Shared>) -> io::Result<(
         let valid = shared.usage.is_some()
             && req.target == path
             && req.method == "POST"
-            && (1..=24).contains(&req.body_len)
+            && (1..=112).contains(&req.body_len)
             && req
                 .headers
                 .get("content-type")
