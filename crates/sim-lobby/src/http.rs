@@ -1006,11 +1006,13 @@ pub(crate) fn serve(mut stream: TcpStream, shared: &Arc<Shared>) -> io::Result<(
     match (req.method.as_str(), path) {
         ("GET", "/api/health") => {
             let (room_count, players) = rooms.counts();
+            let (demo_players, matches) = rooms.demo_activity();
             reply_json(
                 &mut stream,
                 "200 OK",
                 &json!({
                     "ok": true, "rooms": room_count, "players": players,
+                    "demo_activity": {"players": demo_players, "matches": matches},
                     "title": shared.config.title, "public_url": shared.config.public_url, "play_url": shared.config.play_url,
                     "web_available": shared.config.web_dir.as_ref().is_some_and(|p| p.join("index.html").is_file()),
                     "arena_available": shared.config.web_dir.as_ref().is_some_and(|p| p.join("arena.html").is_file()),
@@ -1050,7 +1052,10 @@ pub(crate) fn serve(mut stream: TcpStream, shared: &Arc<Shared>) -> io::Result<(
                     &json!({"error":"Room unavailable"}),
                 )
             }
-            Ok(c) => match rooms.create(c) {
+            Ok(c) => match rooms.create(CreateRoom {
+                test_room: shared.config.mc2_demo && c.test_room,
+                ..c
+            }) {
                 Ok(room) => {
                     let code = &room.code;
                     shared.observe(

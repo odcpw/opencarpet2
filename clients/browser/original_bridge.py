@@ -3354,7 +3354,8 @@ class Handler(BaseHTTPRequestHandler):
             try: bridge.request(value)
             except (ValueError, queue.Full): pass
 
-        return stream_game(self, slot, dispatch, stream_id, release_input)
+        return stream_game(self, slot, dispatch, stream_id, release_input,
+                           flow_control=params.get("flow") == ["1"])
 
     def do_POST(self):
         if not self.host_allowed(): return self.send_json(403, {"error": "invalid host"})

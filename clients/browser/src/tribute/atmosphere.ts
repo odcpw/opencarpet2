@@ -377,10 +377,12 @@ export function laptopScale(width: number, height: number, detail=false): number
 // renderer so flight never oscillates between resolutions.
 export class FlightResolution {
   detail: boolean;
+  readonly software: boolean;
   private misses=0;
 
   constructor(gpu:string) {
-    this.detail=!/swiftshader|llvmpipe|software|mali|adreno|powervr/i.test(gpu);
+    this.software=/swiftshader|llvmpipe|software|softpipe/i.test(gpu);
+    this.detail=!this.software && !/mali|adreno|powervr/i.test(gpu);
   }
 
   observe(fps:number,elapsedMs:number):boolean {

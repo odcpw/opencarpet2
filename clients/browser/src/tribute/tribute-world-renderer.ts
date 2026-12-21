@@ -294,7 +294,7 @@ export class TributeWorldRenderer {
       caveLighting: this.caveLighting, spellLights: this.spellLights, windowLights: voxel ? undefined : this.windowLights,
     });
     if (voxel) {
-      const software = /swiftshader|llvmpipe|software/i.test(this.gpu);
+      const software = this.resolution.software;
       this.quality = software ? 'laptop' : 'ultra';
       this.voxelDisplay = new VoxelDisplay(software);
       this.volumes = new OriginalVoxels(undefined,
@@ -777,7 +777,10 @@ export class TributeWorldRenderer {
   private renderFrame(now: number, force: boolean): boolean {
     if (this.graphicsLost) return false;
     this.resize();
-    if (!this.frame || !this.sourceCamera || (!force && !this.playing && !this.dirty)) return false;
+    if (!this.frame || !this.sourceCamera) return false;
+    // Software rasterization competes with packet decoding on the CPU.
+    // Leave it time to deliver the next frame instead of repainting old data.
+    if (!force && !this.dirty && (!this.playing || this.resolution.software)) return false;
     this.dirty = false;
 
     const to = this.sourceCamera;

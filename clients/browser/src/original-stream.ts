@@ -78,7 +78,9 @@ export class OriginalStream<S extends PublicationIdentity> {
   ondisconnect?: () => void;
 
   private constructor(url: URL) {
-    this.socket = new WebSocket(url);
+    const endpoint = new URL(url);
+    endpoint.searchParams.set('flow', '1');
+    this.socket = new WebSocket(endpoint);
     this.socket.binaryType = 'arraybuffer';
   }
 
@@ -86,6 +88,7 @@ export class OriginalStream<S extends PublicationIdentity> {
     const stream = new OriginalStream<S>(url);
     let queue = Promise.resolve();
     let queuedBytes = 0;
+    let flowControl = false, decoded = 0;
     const opened = new Promise<boolean>(resolve => {
       const timeout = window.setTimeout(() => stream.close(), 3000);
       stream.socket.onmessage = ({ data }) => {
@@ -93,6 +96,7 @@ export class OriginalStream<S extends PublicationIdentity> {
           const msg = JSON.parse(data);
           if (typeof msg.stream === 'string') {
             stream.id = msg.stream;
+            flowControl = msg.flow === 1;
             clearTimeout(timeout);
             resolve(true);
           } else if (msg.phase_changed) {
@@ -104,10 +108,16 @@ export class OriginalStream<S extends PublicationIdentity> {
             stream.pending.delete(msg.id);
           }
         } else if ((queuedBytes += data.byteLength) > 4 * 1024 * 1024) {
-          // Delta decoding requires its predecessor. Switch to an independent HTTP snapshot.
+          // Keep a hard limit for legacy servers or oversized publications.
           stream.close('decoder backlog');
         } else {
-          queue = queue.then(() => stream.active ? stream.decode(data) : undefined)
+          queue = queue.then(async () => {
+            if (!stream.active) return;
+            await stream.decode(data);
+            // Receipt alone says nothing about decoder pressure. Return credit
+            // only after applying the delta, outside the command sequence.
+            if (flowControl && stream.active) stream.socket.send(JSON.stringify({decoded: ++decoded}));
+          })
             .catch(error => { console.warn('Game stream decode failed', error); stream.close('invalid publication'); })
             .finally(() => { queuedBytes -= data.byteLength; });
         }

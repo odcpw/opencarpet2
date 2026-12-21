@@ -5,7 +5,7 @@
   const hub = config.counts === 'hub';
   if (!hub && location.origin !== config.site) return;
   const params = new URLSearchParams(location.search);
-  if (params.has('folder') || params.get('counts') === 'off' ||
+  if (params.has('folder') || ['off','test'].includes(params.get('counts')) ||
       navigator.globalPrivacyControl || navigator.doNotTrack === '1' || navigator.webdriver) return;
   const endpoint = new URL('/api/count', hub ? location.origin : config.endpoint);
   // A split DNS name can resolve to a local device. Never ask for local

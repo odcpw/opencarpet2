@@ -1238,3 +1238,55 @@ fn gates_server_isolates_rooms_from_campaign_and_feedback() {
     assert_eq!(create(local, &body.replace('4', "6")), 400);
     assert_eq!(create(local, body), 201);
 }
+
+#[test]
+fn private_demo_tests_use_capacity_without_counting_as_players() {
+    let f = PoolFixture::with_usage(2, Duration::from_secs(30), true, true);
+    let addr = f.server.local_addr();
+    let launch = |test: bool| {
+        let (status, created) = post_json(
+            addr,
+            "/api/rooms",
+            &json!({"public":false,"test_room":test}),
+        );
+        assert_eq!(status, 201);
+        let mut client = connect(addr, created["ws_path"].as_str().unwrap());
+        send(&mut client, &json!({"type":"join", "name":"Pilot"}));
+        receive(&mut client, "state");
+        send(&mut client, &json!({"type":"launch"}));
+        let state = receive(&mut client, "launched");
+        assert_eq!(state["room"]["test_room"].as_bool().unwrap_or(false), test);
+        client
+    };
+    let health = || {
+        serde_json::from_str::<serde_json::Value>(&request(addr, "GET", "/api/health", "").1)
+            .unwrap()
+    };
+    let _test = launch(true);
+    let first = health();
+    assert_eq!(first["players"], 1);
+    assert_eq!(first["demo_activity"], json!({"players":0,"matches":0}));
+    let _normal = launch(false);
+    let both = health();
+    assert_eq!(both["players"], 2);
+    assert_eq!(both["demo_activity"], json!({"players":1,"matches":1}));
+    let stats = f.profiles.0.join("stats");
+    let until = Instant::now() + Duration::from_secs(5);
+    loop {
+        if let (Ok(bytes), Ok(room_bytes)) = (
+            std::fs::read(stats.join("usage.json")),
+            std::fs::read(stats.join("usage-rooms.json")),
+        ) {
+            let days: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            let rooms: Vec<serde_json::Value> = serde_json::from_slice(&room_bytes).unwrap();
+            assert_eq!(
+                days.as_object().unwrap().values().next().unwrap()["coop.1"],
+                1
+            );
+            assert_eq!(rooms.len(), 1);
+            break;
+        }
+        assert!(Instant::now() < until, "usage did not flush");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}

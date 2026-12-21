@@ -8,6 +8,10 @@ import threading
 import time
 import zlib
 
+# Leave enough space for a round trip at 30 Hz. Each viewer has its own
+# window, independent of game commands and the other players' snapshots.
+MAX_IN_FLIGHT = 4
+
 
 def _exact(reader, count):
     data = reader.read(count)
@@ -60,7 +64,7 @@ def _difference(data, previous):
     return (int.from_bytes(data, "little") ^ int.from_bytes(previous, "little")).to_bytes(len(data), "little")
 
 
-def stream_game(handler, slot, dispatch, stream_id, release_input):
+def stream_game(handler, slot, dispatch, stream_id, release_input, *, flow_control=False):
     key = handler.headers.get("Sec-WebSocket-Key", "")
     try:
         valid_key = len(base64.b64decode(key, validate=True)) == 16
@@ -78,6 +82,7 @@ def stream_game(handler, slot, dispatch, stream_id, release_input):
     bridge = handler.server.bridge
     closed = threading.Event()
     write_lock = threading.Lock()
+    sent = decoded = 0
 
     def send(opcode, payload):
         length = len(payload)
@@ -97,6 +102,7 @@ def stream_game(handler, slot, dispatch, stream_id, release_input):
                 and (slot is None or bridge.coop is not None and slot < bridge.coop["human_count"]))
 
     def snapshots():
+        nonlocal sent
         previous = {}
         previous_map = {}
         previous_frame = previous_obs = previous_terrain = b""
@@ -108,7 +114,8 @@ def stream_game(handler, slot, dispatch, stream_id, release_input):
                     def changed():
                         pubs = bridge._pubs_for_slot(slot)
                         return (closed.is_set() or bridge.stop.is_set() or not available()
-                                or (pubs and pubs[-1] is not last))
+                                or (pubs and pubs[-1] is not last
+                                    and (not flow_control or sent - decoded < MAX_IN_FLIGHT)))
                     bridge.pub_cond.wait_for(changed)
                     if closed.is_set() or bridge.stop.is_set():
                         return
@@ -116,7 +123,10 @@ def stream_game(handler, slot, dispatch, stream_id, release_input):
                         send_status = True
                     else:
                         send_status = False
+                        # Skip stale, unsent states, never a delta on the wire.
+                        # The baseline remains the last snapshot this seat received.
                         last = bridge._pubs_for_slot(slot)[-1]
+                        sent += 1
                 if send_status:
                     send(1, b'{"phase_changed":true}')
                     return
@@ -163,11 +173,24 @@ def stream_game(handler, slot, dispatch, stream_id, release_input):
             except OSError: pass
 
     sender = threading.Thread(target=snapshots, name="original-stream-output", daemon=True)
-    send(1, json.dumps({"stream": stream_id}).encode())
+    hello = {"stream": stream_id}
+    if flow_control:
+        hello["flow"] = 1
+    send(1, json.dumps(hello).encode())
     sender.start()
     try:
         while not closed.is_set():
             message = _read_message(handler.rfile, send)
+            if flow_control and isinstance(message, dict) and message.keys() == {"decoded"}:
+                number = message["decoded"]
+                with bridge.pub_cond:
+                    if type(number) is not int or number != decoded + 1 or number > sent:
+                        raise ValueError("invalid snapshot acknowledgement")
+                    full = sent - decoded == MAX_IN_FLIGHT
+                    decoded = number
+                    if full:
+                        bridge.pub_cond.notify_all()
+                continue
             dispatch(message, send)
     except (EOFError, OSError):
         pass

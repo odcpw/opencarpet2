@@ -98,6 +98,40 @@ function trackGameStream() {
   };
 }
 
+// Pause only the guest's deflate reader. Commands, network delivery and
+// the host simulation stay live, so a growing decoder queue is observable.
+async function checkSlowStream(host, guest) {
+  await guest.evaluate(() => {
+    const socket = window.gameStreams.at(-1);
+    if (socket?.readyState !== WebSocket.OPEN) throw new Error('Missing guest stream');
+    const original = Response.prototype.arrayBuffer;
+    const gate = new Promise(resolve => {
+      window.resumeDecoder = () => { Response.prototype.arrayBuffer = original; resolve(); };
+    });
+    Response.prototype.arrayBuffer = async function () {
+      if (!this.url) await gate;
+      return original.call(this);
+    };
+    window.heldFrames = 0;
+    socket.addEventListener('message', e => { if (typeof e.data !== 'string') window.heldFrames++; });
+    window.snapshotReads = 0;
+  });
+  try {
+    await guest.waitForFunction(() => window.heldFrames >= 4, null, {timeout: 10000});
+    const start = await host.evaluate(() => Number(window.originalMetrics.render_tick));
+    await host.waitForFunction(t => Number(window.originalMetrics.render_tick) >= t + 60, start);
+    assert.equal(await guest.evaluate(() => window.heldFrames), 4, 'Decoder window grew during stall');
+  } finally {
+    await guest.evaluate(() => window.resumeDecoder());
+  }
+  const target = await host.evaluate(() => Number(window.originalMetrics.render_tick));
+  await guest.waitForFunction(t => Number(window.originalMetrics.render_tick) >= t, target);
+  assert.deepEqual(await guest.evaluate(() => [
+    window.gameStreams.length, window.gameStreams[0].readyState, window.snapshotReads,
+  ]), [1, 1, 0], 'Guest replaced the stream or fell back to HTTP');
+  console.log('PASS stalled guest caught up on the same socket after 60 host ticks');
+}
+
 async function reconnect(frame, players) {
   const before = await frame.evaluate(() => {
     const socket = window.gameStreams.at(-1);
@@ -116,4 +150,4 @@ async function reconnect(frame, players) {
   console.log('PASS guest stream recovered in flight');
 }
 
-module.exports = { trackGameStream, reconnect, installMonitor, sample, cycleGraphics, soak };
+module.exports = { trackGameStream, checkSlowStream, reconnect, installMonitor, sample, cycleGraphics, soak };
