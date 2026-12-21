@@ -93,7 +93,24 @@ function trackGameStream() {
   window.WebSocket = class extends NativeSocket {
     constructor(...args) {
       super(...args);
-      if (new URL(this.url).pathname === '/original-api/stream') window.gameStreams.push(this);
+      if (new URL(this.url).pathname !== '/original-api/stream') return;
+      window.gameStreams.push(this);
+      // Count from the handshake. A WAN burst may have filled part of
+      // the window by the time the test pauses the deflate reader.
+      this.received = this.decoded = this.peak = 0;
+      this.addEventListener('message', e => {
+        if (typeof e.data !== 'string') {
+          this.received++;
+          this.peak = Math.max(this.peak, this.received - this.decoded);
+        }
+      });
+    }
+    send(data) {
+      if (this.received && typeof data === 'string' && data.startsWith('{')) {
+        const message = JSON.parse(data);
+        if (Number.isInteger(message.decoded)) this.decoded = message.decoded;
+      }
+      super.send(data);
     }
   };
 }
@@ -109,18 +126,27 @@ async function checkSlowStream(host, guest) {
       window.resumeDecoder = () => { Response.prototype.arrayBuffer = original; resolve(); };
     });
     Response.prototype.arrayBuffer = async function () {
-      if (!this.url) await gate;
+      if (!this.url) {
+        window.decoderPaused = true;
+        await gate;
+      }
       return original.call(this);
     };
-    window.heldFrames = 0;
-    socket.addEventListener('message', e => { if (typeof e.data !== 'string') window.heldFrames++; });
+    window.decoderPaused = false;
     window.snapshotReads = 0;
   });
   try {
-    await guest.waitForFunction(() => window.heldFrames >= 4, null, {timeout: 10000});
+    await guest.waitForFunction(() => {
+      const socket = window.gameStreams[0];
+      return window.decoderPaused && socket.received - socket.decoded >= 4;
+    }, null, {timeout: 10000});
     const start = await host.evaluate(() => Number(window.originalMetrics.render_tick));
     await host.waitForFunction(t => Number(window.originalMetrics.render_tick) >= t + 60, start);
-    assert.equal(await guest.evaluate(() => window.heldFrames), 4, 'Decoder window grew during stall');
+    const queue = await guest.evaluate(() => {
+      const socket = window.gameStreams[0];
+      return [socket.received - socket.decoded, socket.peak];
+    });
+    assert.deepEqual(queue, [4, 4], 'Unexpected decoder window during stall');
   } finally {
     await guest.evaluate(() => window.resumeDecoder());
   }
