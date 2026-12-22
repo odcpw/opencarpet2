@@ -68,6 +68,8 @@ export interface SpellMenuRow {
 }
 type SpellMenuHit = { hoveredSlot: number; hoveredTier: number; spellId: string | null; tier: number | null };
 type SpellHand = 'left' | 'right';
+const handX = { left: 510, right: 574 };
+const handY = 2;
 
 export interface SpellMenu { open: boolean; hovered_slot: number; hovered_tier: number; mana: number; wizard_colors: readonly number[]; panels_opaque: boolean; spells: readonly SpellMenuRow[] }
 interface SourceCastleStatus { stage: number; panel_selector: number; icon_selector: number; life: number; max_life: number; mana: number; max_mana: number; owner_mana_aggregate: number }
@@ -113,6 +115,7 @@ export interface HudOverlays {
 /** Alternate artwork for the same status strip and grimoire draw commands.
  * Coordinates, eligibility, costs and palette phases stay in the indexed painter. */
 export interface OriginalHudSkin {
+  readonly reuseStatusStrip?: boolean;
   readonly overlay?: HudOverlays;
   begin(hud: OriginalHud, state: OriginalHudState, palette: Uint8Array, mappedScene: Uint8Array): void;
   sprite(selector: number, x: number, y: number, width: number, height: number, transparent: boolean, tint?: number): void;
@@ -435,6 +438,19 @@ export class OriginalHud {
     return this.hintDraw;
   }
 
+  // The equipped icons can be inspected but are never assignment targets.
+  equippedHandAt(x: number, y: number, state: OriginalHudState | null): SpellHand | null {
+    if (!state?.hud || state.world_map || state.top_bar_visible === false || this.spellPress) return null;
+    for (const side of ['left', 'right'] as const) {
+      const slot = state.hud[side];
+      if (!slot.holder_entity_index || !slot.draw_admitted) continue;
+      const frame = this.sprites.get(slot.frame_selector);
+      if (frame && x >= handX[side] && x < handX[side] + frame.runtime_width &&
+          y >= handY && y < handY + frame.runtime_height) return side;
+    }
+    return null;
+  }
+
   /** Source logical coordinates. Returned spell is a UI intent, not an admitted action. */
   hitTest(x: number, y: number, menu: SpellMenu): SpellMenuHit | null {
     if (!menu.open || !Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x >= 640 || y < 0 || y >= 480) return null;
@@ -731,7 +747,7 @@ export class OriginalHud {
     const width = (value: number, denominator: number) => denominator <= 0 ? 0 : Math.max(0, Math.min(64, Math.trunc(value * 64 / denominator)));
     const hand = (slot: OriginalHudSlot, x: number, hud: OriginalHudSnapshot) => {
       if (!slot.holder_entity_index || !slot.draw_admitted) return;
-      sprite(slot.frame_selector, x, 2, !state.panels_opaque);
+      sprite(slot.frame_selector, x, handY, !state.panels_opaque);
       const row = this.sprites.get(slot.frame_selector)!;
       // The native HUD publishes the family icon and applied tier separately.
       // Upgraded spells use the same tier artwork as the selection panel.
@@ -739,7 +755,7 @@ export class OriginalHud {
       const tierArt = family >= 0 && family < 26 && slot.level_text_selector > 0 && slot.level_text_selector <= 2
         ? this.sprites.get(179 + 3 * family + slot.level_text_selector) : undefined;
       if (tierArt) sprite(tierArt.selector, x + Math.floor((row.runtime_width - tierArt.runtime_width) / 2), 8);
-      else sprite(slot.icon_selector, x, 2);
+      else sprite(slot.icon_selector, x, handY);
       const tier = this.tiers.get(slot.level_text_selector);
       if (panels && tier) panels.tier(slot.level_text_selector, x + row.runtime_width - tier.width - 2, 4);
       else if (tier) {
@@ -755,8 +771,8 @@ export class OriginalHud {
       }
     };
     panels = flight;
-    if (hud && !fullMap && state.top_bar_visible !== false) {
-      hand(hud.left, 510, hud); hand(hud.right, 574, hud);
+    if (hud && !fullMap && state.top_bar_visible !== false && !flight?.reuseStatusStrip) {
+      hand(hud.left, handX.left, hud); hand(hud.right, handX.right, hud);
       const minimapWidth = this.sprites.get(hud.minimap_panel_selector)?.runtime_width;
       const panelWidth = this.sprites.get(hud.castle_panel_selector)?.runtime_width;
       if (minimapWidth === undefined || panelWidth === undefined) throw new Error('Missing Original top status panel');
@@ -843,7 +859,7 @@ export class OriginalHud {
           const x = start + tier * panelWidth, y = 408 - panelHeight;
           const unlocked = tier <= hovered.unlocked_tier, allowed = !hovered.menu_help.castle_blocked[tier];
           const cost = hovered.menu_help.tier_mana_costs[tier]!;
-          sprite(!unlocked ? 163 : allowed && cost > 0 && menu.mana >= cost ? 161 : 162, x, y);
+          sprite(!unlocked ? 163 : allowed && cost >= 0 && menu.mana >= cost ? 161 : 162, x, y);
           if (unlocked) {
             sprite(165 + tier, x + 6, y + 10);
             sprite(hovered.menu_artwork.tier_icons[tier]!, x + 18, y + 6, !allowed);
@@ -967,8 +983,8 @@ export class OriginalHud {
       if (flashes.length !== 2 || flashes.some(ticks => !Number.isInteger(ticks) || ticks < 0 || ticks > 8))
         throw new Error('Invalid Original hand selection flash counters');
       if (chart) panels = skin;
-      if (flashes[0]) hand(hud.left, 510, hud);
-      if (flashes[1]) hand(hud.right, 574, hud);
+      if (flashes[0]) hand(hud.left, handX.left, hud);
+      if (flashes[1]) hand(hud.right, handX.right, hud);
       panels = undefined;
     }
     if (state.objective_visible && state.objective_selector != null) {

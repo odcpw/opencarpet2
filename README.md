@@ -2,7 +2,7 @@
 
 Fly Bullfrog’s *Magic Carpet II* in your browser or on your desktop. OpenCarpet2 is an independent tribute built with [CarpetEngine](https://github.com/odcpw/carpetengine).
 
-**[Play now](https://opencarpet2.fly/play/)** · [Multiplayer and trailer](https://opencarpet2.fly/) · [Desktop downloads](https://github.com/odcpw/opencarpet2/releases/tag/v0.1.12) · [Explore Living World](https://opencarpet2.fly/#biomes) · [Player guide](tools/launcher/PLAY.md)
+**[Play now](https://opencarpet2.fly/play/)** · [Multiplayer and trailer](https://opencarpet2.fly/) · [Desktop downloads](https://github.com/odcpw/opencarpet2/releases/tag/v0.1.13) · [Explore Living World](https://opencarpet2.fly/#biomes) · [Player guide](tools/launcher/PLAY.md) · [Changelog](CHANGELOG.md)
 
 ## I bought the magazine for *TIE Fighter*
 
@@ -99,7 +99,7 @@ The full DOS credits for [*Magic Carpet*](https://www.mobygames.com/game/361/mag
 ## A few more thank-yous
 
 - **banteg** ([@banteg](https://x.com/banteg)), whose reverse engineering work made me want to try it myself.
-- **[Tomáš Veselý](https://github.com/turican0) and the [remc2](https://github.com/turican0/remc2) contributors**, for reverse engineering *Magic Carpet II*. Thanks also to **[Tim Hobbs](https://github.com/thobbsinteractive) and the [Magic Carpet 2 HD](https://github.com/thobbsinteractive/magic-carpet-2-hd) team** for carrying that work forward. Their research helped me check how the original game behaved.
+- **[Tomáš Veselý](https://github.com/turican0) and the [remc2](https://github.com/turican0/remc2) contributors**, for reverse engineering *Magic Carpet II*. Thanks also to **[Tim Hobbs](https://github.com/thobbsinteractive) and the [Magic Carpet 2 HD](https://github.com/thobbsinteractive/magic-carpet-2-hd) team** for carrying that work forward. Their research helped me check how the original game behaved. The CD recordings preserved by remc2 also helped me track down the static in the mission briefings.
 - **[Jeff Emanuel](https://github.com/Dicklesworthstone)** ([@doodlestein](https://x.com/doodlestein)), for the tools I used along the way.
 - **Tibo** ([@thsottiaux](https://x.com/thsottiaux)), for the many, many Codex limit resets.
 - **Thomas Ricouard** ([@Dimillian](https://x.com/Dimillian)), for the stunning effects.

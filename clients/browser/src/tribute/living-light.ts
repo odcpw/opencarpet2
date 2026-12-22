@@ -11,7 +11,7 @@ const DX = [1,1,0,-1,-1,-1,0,1], DZ = [0,1,1,1,0,-1,-1,-1];
  * R open sky, G reflected stone/soil, B liquid, A warm painted window light. */
 export class LivingLight {
   private readonly incident = new Uint8Array(SIDE * SIDE * 4);
-  private readonly pixels = new Uint8Array(SIDE * SIDE * 4);
+  readonly pixels = new Uint8Array(SIDE * SIDE * 4);
   readonly texture = new DataTexture(this.pixels, SIDE, SIDE);
   private readonly dirty = new Uint8Array(GRID * GRID).fill(1);
   private readonly reflectance = new Float32Array(256);

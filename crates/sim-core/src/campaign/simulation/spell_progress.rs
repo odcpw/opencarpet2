@@ -94,6 +94,25 @@ impl Mc2Simulation {
             .collect()
     }
 
+    pub(crate) fn unlock_debug_spell_tiers(&mut self, families: &[u8], free_casting: bool) -> Result<()> {
+        let shared = &mut self.session.state.live.shared_spells;
+        shared.debug_free_casting |= free_casting;
+        let player = shared.local_player();
+        // XP awards recalculate tiers. Back the unlock with the real top
+        // threshold and keep the current hand selections and earned XP.
+        let entries: Vec<_> = families.iter().map(|&family| {
+            let i = usize::from(family);
+            CarriedSpellProgress {
+                family,
+                persistent_experience: player.persistent_spell_experience[i].max(SPELL_TIER_THRESHOLDS[i][2]),
+                runtime_experience: player.runtime_spell_experience[i],
+                unlocked_tier: 2,
+                selected_tier: player.family_selected_tiers[i].clamp(0, 2),
+            }
+        }).collect();
+        self.apply_carried_spell_progression(&entries)
+    }
+
     pub(crate) fn apply_carried_spell_progression(
         &mut self,
         entries: &[CarriedSpellProgress],
@@ -155,8 +174,9 @@ impl Mc2Simulation {
                 holder.apply_nyphur_spell_profile(profile, entry.selected_tier.cast_unsigned());
                 let holder = holder.clone();
                 live.arena.entities[usize::from(holder.index)].clone_from(&holder);
-                live.shared_spells
-                    .bind_cold_holder_lifecycle(&holder, &player);
+                if holder.active_value == 0 {
+                    live.shared_spells.bind_cold_holder_lifecycle(&holder, &player);
+                }
             }
         }
         for target in live

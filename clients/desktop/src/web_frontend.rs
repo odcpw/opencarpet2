@@ -57,6 +57,7 @@ enum Input {
     Move { x: i32, y: i32 },
     Navigate { dx: i32, dy: i32 },
     ClickCursor { button: u8 },
+    Joystick { roll: i16, pitch: i16, down: bool, connected: bool },
     Down { x: i32, y: i32, button: u8 },
     Up { x: i32, y: i32, button: u8 },
     Key { code: i32 },
@@ -254,6 +255,15 @@ impl Presenter {
         let mut command = 0;
         for item in events {
             let event = match item {
+                Input::Joystick { roll, pitch, down, connected } => {
+                    self.ui.observe_joystick_setup(connected.then_some(joystick::RawJoystickState {
+                        roll,
+                        pitch,
+                        buttons: u16::from(down),
+                        ..Default::default()
+                    }));
+                    continue;
+                }
                 Input::Move { x, y } => Event::MouseMotion { x, y, dx: 0, dy: 0 },
                 Input::ClickCursor { button } => Event::MouseDown { x: self.ui.mouse_x, y: self.ui.mouse_y, button },
                 Input::Navigate { dx, dy } => {
@@ -285,6 +295,12 @@ impl Presenter {
             {
                 self.ui.mouse_x = *x;
                 self.ui.mouse_y = *y;
+            }
+            if self.ui.joystick_setup_open()
+                && matches!(event, Event::KeyDown { scancode: SC_F2, .. })
+            {
+                self.ui.open_desktop_settings(&self.rt);
+                continue;
             }
             if self.ui.slots.handle(&event) || self.ui.handle_confirmation(&event, &self.assets) {
                 continue;
@@ -449,6 +465,20 @@ impl Presenter {
 }
 
 thread_local! {static STATE:std::cell::RefCell<Option<Presenter>>=const{std::cell::RefCell::new(None)};}
+/// Only the active calibration scroll needs raw controller samples.
+#[unsafe(no_mangle)]
+pub extern "C" fn mc_browser_frontend_joystick_setup() -> i32 {
+    STATE.with(|state| {
+        let state = state.borrow();
+        let Some(p) = state.as_ref() else { return 0 };
+        if p.ui.joystick_calibration_active() {
+            2
+        } else {
+            i32::from(p.ui.joystick_setup_open())
+        }
+    })
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mc_browser_frontend_open(config: *const c_char) -> i32 {
     if config.is_null() {

@@ -294,6 +294,17 @@ int32_t mc_native_campaign_world_entity_presentations_copy(
     McCampaignEntityPresentationV2 *buffer, uint32_t capacity,
     uint32_t element_size, uint32_t *out_written);
 
+/* Matched to generation and tick. Phase 1 = projectile, 2 = field,
+ * 3 = active holder (owner only, coordinates omitted, strength is timer). */
+typedef struct McSpellVisualV1 {
+    uint16_t entity, owner, family, phase, x, y;
+    int16_t z;
+    uint16_t strength;
+} McSpellVisualV1;
+int32_t mc_native_campaign_spell_visuals_copy_v1(
+    uint64_t handle, uint64_t generation, uint64_t tick, McSpellVisualV1 *buffer,
+    uint32_t capacity, uint32_t element_size, uint32_t *out_written);
+
 /* Authoritative in-world sorcerer label and vitals for all active wizard
  * slots (human player and all rival wizards), mirroring DrawSorcererNameAndHealthBar. */
 typedef struct McCampaignSorcererLabelV2 {

@@ -49,9 +49,28 @@ export function cloudVolume(prepared?: Uint8Array) {
 export const cloudProjection=`
   uniform sampler2D weather;
   uniform vec2 cloudTravel;
+  // Slowly advected, periodic storm cells shared by the sky and its
+  // projected shadows. No random changes between camera or reflection passes.
+  float squall(vec2 uv) {
+    vec2 p=uv*6.2831853;
+    return smoothstep(.04,.92,.56*sin(p.x*3.+p.y*2.)+.44*cos(p.y*4.-p.x));
+  }
   vec2 cloudBase(vec3 d,vec2 location) {
     float h=max(0.,d.y);
     return .121*d.xz*inversesqrt(h*h+.042)-cloudTravel+vec2(-.014,-.201)+location/1024.;
+  }
+`;
+
+// Vertex footprint at light-map scale. Land and water sample the same
+// bank and penumbra, including the moonlit variants.
+export const cloudShadow=`
+  ${cloudProjection}
+  uniform float cloudDensity;
+  float bankShadow(vec3 light,vec2 p) {
+    vec2 uv=cloudBase(light,p);
+    vec4 mass=textureLod(weather,uv,3.);
+    float broad=textureLod(weather,uv,5.).r+.16*squall(uv);
+    return smoothstep(.584,.767,mix(mass.r,broad,.28)+.145*cloudDensity+.064*(mass.g-.5));
   }
 `;
 
@@ -85,7 +104,10 @@ export const cloudGlsl=`
     sky=mix(sky,highColor,veil*smoothstep(.025,.23,h)*(.14+.28*day));
 
     vec2 base=cloudBase(d,skyOrigin);
-    vec2 path=.0048*slope;
+    float storm=squall(base);
+    // Deepen towers above wet cells. March through a wind-sheared
+    // profile with a flat base and a softer, spreading cap.
+    vec2 path=(.0048+.0041*storm)*slope;
     vec2 dx=dFdx(base),dy=dFdy(base);
     vec2 beam=sunDir.xz*.011;
     vec3 shadow=mix(cloudTint*.48,vec3(.372,.426,.514),day);
@@ -93,15 +115,20 @@ export const cloudGlsl=`
     vec3 scattering=vec3(0.);
     float transmittance=1.;
     float cutoff=.63-.145*cloudDensity;
-    float opticalDepth=.71/(h+.52);
+    float opticalDepth=(.71+.23*storm)/(h+.52);
+    cutoff-=.045*storm;
+    vec2 stormPhase=base*6.2831853;
+    float pulse=sin(.32*time+sin(stormPhase.x*2.)+cos(stormPhase.y*3.));
+    float sheet=storm*smoothstep(.984,1.,pulse)*(1.-day*.88);
     vec4 curl=textureGrad(weather,base*3.+cloudTravel*.5,dx*3.,dy*3.);
     base+=.0025*(curl.gb-.5);
     for(int i=0;i<10;i++){
       float t=(float(i)+.5)/10.;
-      vec2 p=base+path*t;
+      vec2 p=base+path*t+storm*t*t*vec2(.0031,-.0024);
       vec4 air=textureGrad(weather,p,dx,dy);
       float boundary=.16*pow(abs(t-.37)*1.59,2.);
       float detail=.095*(air.g-.5)+.056*(air.b-.5)+.062*(curl.b-.5);
+      boundary-=storm*.039*smoothstep(.31,.89,t);
       float density=smoothstep(-.049,.144,air.r+detail-cutoff-boundary);
       if(density<.003) continue;
       vec4 front=textureGrad(weather,p+beam*(1.-.49*t),dx,dy);
@@ -112,10 +139,24 @@ export const cloudGlsl=`
       vec3 ambient=shadow*(.69+.56*t+.12*air.g)+vec3(.137,.082,.052)*day*gold;
       vec3 key=mix(amber,vec3(1.,.963,.904),day*(1.-lowSun));
       vec3 lit=ambient+key*(direct*(.73+.48*gold)+.53*rim+.38*glow);
+      // Re-scattered skylight carries a cool rim into the shadowed side.
+      lit*=1.-storm*density*.26;
+      lit+=vec3(.23,.37,.65)*rim*(.16+.41*moonCrescent)*direct;
+      lit+=vec3(.24,.35,.59)*sheet*density*(1.-abs(t-.46));
       scattering+=transmittance*absorbed*lit;
       transmittance*=1.-absorbed;
     }
     float horizon=smoothstep(.008,.136,h);
-    return mix(sky,sky*transmittance+scattering,horizon*mix(.58,.965,day));
+    // Wind-streaked rain shafts below the cloud base, masked by
+    // integrated optical thickness. Do not lay rain over clear sky.
+    float shaft=storm*(1.-transmittance)*(1.-smoothstep(.031,.24,h));
+    vec3 result=mix(sky,sky*transmittance+scattering,horizon*mix(.58,.965,day));
+    if(shaft>.008) {
+      vec2 falling=base*vec2(5.,2.)+vec2(.19,-.63)*h;
+      vec4 streak=textureGrad(weather,falling,dx*vec2(5.,2.),dy*vec2(5.,2.));
+      float rain=horizon*shaft*(.21+.54*streak.g);
+      result=mix(result,mix(vec3(.082,.117,.19),vec3(.369,.424,.48),day),rain);
+    }
+    return result;
   }
 `;

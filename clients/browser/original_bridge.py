@@ -1744,6 +1744,7 @@ class Bridge:
                     gameplay_voices = gameplay_audio.poll(base_obs, self.gameplay_samples, self.running and not self.paused)
                     obj_speech = speech.consume(effects.poll(base_obs))
                     campaign_effects = list(effects.notices)
+                    spell_visuals = world.spell_visuals(gen, tick)
                     per_slot_pubs = {}
                     human_poses = {}
                     for bslot in range(human_count):
@@ -1807,6 +1808,8 @@ class Bridge:
                             "objective_speech": obj_speech,
                             "speech_available": speech.cache is not None,
                             "campaign_effects": campaign_effects,
+                            "spell_visuals": spell_visuals,
+                            "spell_viewer": next((w["entity"] for w in wizard_entities_raw if w["source_slot"] == sim_slot), 0),
                             "terrain_revision": revision,
                             "palette_source": "native-campaign-rgb8",
                             "source_camera": camera,
@@ -1894,6 +1897,8 @@ class Bridge:
                     state['voxel'], voxel_projection = voxels.read(gen, tick)
                 preference_state = native.identity_value.get('player_preferences') or {}
                 preferences = preference_state.get('preferences') or {}
+                if world:
+                    state['spell_visuals'] = world.spell_visuals(gen, tick)
                 state['flight_assistance_sequence'] = preference_state.get('assistance_sequence', 0)
                 preference_keys = preferences.get('keys') or []
                 state['preference_keys'] = preference_keys
@@ -1934,8 +1939,11 @@ class Bridge:
                 state['shadows'] = display_settings.get('shadows', True) is True
                 if world and not self.modern:
                     state['reflections'] = display_settings.get('reflections', True) is True
+                    if solo_wizards is None:
+                        solo_wizards = read_wizard_entities(native.lib, native.handle.value, gen, tick)
+                    state['spell_viewer'] = next((w['entity'] for w in solo_wizards if w['source_slot'] == 0), 0)
                     if state['source_player_names_visible']:
-                        state['wizard_entities'] = solo_wizards if solo_wizards is not None else read_wizard_entities(native.lib, native.handle.value, gen, tick)
+                        state['wizard_entities'] = solo_wizards
                 state['campaign_music'] = CampaignMusicClock.publication(music_clock.state()) if self.music_asset else None
                 state['gameplay_audio'] = gameplay_audio.poll(observation, self.gameplay_samples,
                                                                self.running and not self.paused)
@@ -2667,6 +2675,10 @@ class Bridge:
                             if ping_applied is not None: result['ping'] = ping_applied
                             if frontend_reply is not None:
                                 result['frontend'] = frontend_reply
+                                prefs = native.identity_value['player_preferences']['preferences']
+                                result['joystick'] = {k: prefs[k] for k in (
+                                    'input_device', 'joystick_response', 'joystick_dead_zone', 'joystick_calibration') if k in prefs}
+                                result['joystick']['setup'] = native.lib.mc_browser_frontend_joystick_setup()
                                 result['abandon_open'] = self.phase == 'playing' and native.player_menu_state() in (13, 14)
                             if tmap_applied is not None: result['tmap_applied'] = tmap_applied
                             if speed_applied is not None: result['speed_applied'] = speed_applied

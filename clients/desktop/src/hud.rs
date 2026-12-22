@@ -1774,7 +1774,7 @@ impl OriginalHudAssets {
                                 let cost = hp.tier_mana_costs[tier];
                                 let bg = if !unlocked {
                                     163
-                                } else if allowed && cost > 0 && o.player_mana >= cost {
+                                } else if allowed && cost >= 0 && o.player_mana >= cost {
                                     161
                                 } else {
                                     162

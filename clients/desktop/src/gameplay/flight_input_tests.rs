@@ -46,6 +46,8 @@ fn sdl_virtual_joystick_drives_campaign_and_menu_inputs() {
     let mut rt = Runtime::bootstrap_with_profile(&root, false, profile.0.clone()).unwrap();
     let mut ui = FrontendUi::new();
     ui.handle_click(186, 233, &mut rt, &assets, &mixer, &mut speech);
+    assert!(ui.joystick_setup_open());
+    ui.open_desktop_settings(&rt);
     assert!(ui.subscreen == FrontendSubscreen::Settings);
     for x in [180, 462, 462] {
         ui.handle_click(x, 330, &mut rt, &assets, &mixer, &mut speech);

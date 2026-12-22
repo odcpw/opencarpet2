@@ -73,12 +73,18 @@ pub fn trigger(value: i16) -> bool {
 
 #[must_use]
 pub fn stick(x: i16, y: i16) -> (f32, f32) {
+    stick_with_dead_zone(x, y, 15)
+}
+
+#[must_use]
+pub fn stick_with_dead_zone(x: i16, y: i16, percent: u8) -> (f32, f32) {
+    let dead = f32::from(percent.min(75)) / 100.0;
     let (x, y) = (f32::from(x) / 32767.0, f32::from(y) / 32767.0);
     let radius = x.hypot(y);
-    if radius <= 0.15 {
+    if radius <= dead {
         return (0.0, 0.0);
     }
-    let factor = ((radius - 0.15) / 0.85).min(1.0) / radius;
+    let factor = ((radius - dead) / (1.0 - dead)).min(1.0) / radius;
     (x * factor, y * factor)
 }
 

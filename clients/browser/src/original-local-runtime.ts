@@ -1,3 +1,4 @@
+import type { JoystickPreferences } from './gamepad';
 import { LocalFlightInput } from './original-local-input';
 import { LocalFrontend, frontendReply } from './original-local-frontend';
 import { LocalAudio } from './original-local-audio';
@@ -15,7 +16,7 @@ type Identity = {
   session: { generation: number | string; tick: number | string; session_id: string } | null;
   active_runtime_flow?: { bound_level_id: string };
   source_speed_index?: number;
-  player_preferences?: { assistance_sequence?: number; preferences?: {
+  player_preferences?: { assistance_sequence?: number; preferences?: JoystickPreferences & {
     invert_mouse?: boolean; mouse_sensitivity?: number; show_help?: boolean;
     keys?: string[]; sound_volume?: number; music_volume?: number; sound_enabled?: boolean; music_enabled?: boolean; speech_enabled?: boolean } };
   frontend_media?: { campaign_return?: { phase: string; cutscene_id?: number } };
@@ -229,6 +230,17 @@ export class OriginalLocalRuntime {
   private mapRows(offset: number, count: number, layout: Layout) {
     return Array.from({ length: count }, (_, index) => this.checkedLayout(offset + index * layout.size, layout));
   }
+  // The two map endpoints return the same revisioned envelope. The HUD
+  // consumes its ordered label rows and checks them against the player dots.
+  private mapLabels(visibility: number, fullMap: boolean) {
+    if (!(visibility & 8)) return [];
+    const endpoint = fullMap ? 'mc_native_campaign_world_map_labels_json' : 'mc_native_campaign_minimap_labels_json';
+    const data = this.core.json<{schema: string; generation: number; tick: number; labels: unknown[]}>(endpoint, this.native, 8192);
+    if (data.schema !== 'mc2-campaign-minimap-labels/v1' || String(data.generation) !== String(this.generation) ||
+        String(data.tick) !== String(this.tick) || !Array.isArray(data.labels) || data.labels.length > 8)
+      throw new Error('Invalid WASM map labels');
+    return data.labels;
+  }
   private minimap() {
     const { MinimapState, MinimapEntity, MinimapMark } = this.inputs.layouts;
     const state = this.snapshot('mc_native_campaign_minimap_state', this.native, MinimapState);
@@ -244,7 +256,7 @@ export class OriginalLocalRuntime {
     const marks = rows('mc_native_campaign_minimap_marks_copy', state.mark_count, MinimapMark);
     const coverage = this.core.read('mc_native_campaign_minimap_terrain_coverage_copy', this.native, 4096);
     if (coverage.length !== 4096) throw new Error('Incomplete WASM minimap coverage');
-    const labels = state.visibility_flags & 8 ? this.core.json('mc_native_campaign_minimap_labels_json', this.native, 8192) : [];
+    const labels = this.mapLabels(state.visibility_flags, false);
     return { entities, marks, coverage: Array.from(coverage), visibility_flags: state.visibility_flags, labels };
   }
   private worldMap() {
@@ -262,7 +274,7 @@ export class OriginalLocalRuntime {
     if (row.entity_count > entityLimit || row.mark_count > markLimit) throw new Error('Invalid WASM world map extents');
     const result = { entities: this.mapRows(entities, row.entity_count, MinimapEntity),
       marks: this.mapRows(marks, row.mark_count, MinimapMark), visibility_flags: row.visibility_flags };
-    const labels = row.visibility_flags & 8 ? this.core.json('mc_native_campaign_world_map_labels_json', this.native, 8192) : [];
+    const labels = this.mapLabels(row.visibility_flags, true);
     return { ...result, labels };
   }
 
@@ -319,6 +331,16 @@ export class OriginalLocalRuntime {
     return rows;
   }
 
+  private spellVisuals(): number[] {
+    const name='mc_native_campaign_spell_visuals_copy_v1', core=this.core;
+    if (!core.has(name)) return [];
+    const scratch=core.scratch(8+4096*16);
+    core.call(name,...this.native,scratch+8,4096,16,scratch);
+    const count=core.view().getUint32(scratch,true);
+    if (count>4096) throw Error('Invalid spell visual count');
+    return Array.from(new Uint16Array(core.view().buffer,scratch+8,count*8));
+  }
+
   private publish(): void {
     if (!this.identity.session) { this.publishPacket(null); return; }
     const core = this.core;
@@ -354,7 +376,9 @@ export class OriginalLocalRuntime {
       spells_open: menu.spells_open, player_information_open: menu.player_information_open };
     this.currentLife = observed.player_vitals.life;
     const preferences = this.identity.player_preferences?.preferences;
-    const state = encoder.encode(JSON.stringify({ sequence: this.sequence, runtime_generation: this.outer.toString(),
+    const wizards = this.wizardEntities();
+    const state = encoder.encode(JSON.stringify({ spell_visuals: this.spellVisuals(),
+      spell_viewer: wizards.find(w => w.source_slot === 0)?.entity, sequence: this.sequence, runtime_generation: this.outer.toString(),
       session_generation: this.generation.toString(), tick: this.tick.toString(), asset_revision: this.revision,
       input_ack: this.input.applied, flight_assistance_sequence: this.identity.player_preferences?.assistance_sequence ?? 0,
       invert_mouse: preferences?.invert_mouse === true, mouse_sensitivity: preferences?.mouse_sensitivity ?? 100,
@@ -376,7 +400,7 @@ export class OriginalLocalRuntime {
       resolution_mode: this.identity.display_settings?.resolution_mode ?? 0,
       viewport_size: this.identity.display_settings?.viewport_size ?? 40,
       source_player_names_visible: this.identity.source_player_names_visible !== false,
-      ...(this.identity.source_player_names_visible !== false ? { wizard_entities: this.wizardEntities() } : {}),
+      ...(this.identity.source_player_names_visible !== false ? { wizard_entities: wizards } : {}),
       speech_available: this.speechAvailable, speech_enabled: preferences?.speech_enabled,
       objective_speech: this.speechAvailable ? this.speech.events(this.handle, this.generation, observed.effect_head) : [],
     }));
@@ -579,7 +603,10 @@ export class OriginalLocalRuntime {
     const cue = this.identity.campaign_menu?.briefing_speech;
     const briefing = phase === 'mission_select' && settings?.sound_enabled !== false &&
       settings?.speech_enabled !== false && cue && (this.discSpeech || cue.track <= 5) ? cue : undefined;
-    return frontendReply(frame.body, { briefing, soundVolume: settings?.sound_volume, phase, level_id, paused, asset_revision, running: this.running,
+    const joystick = { setup: frame.setup, input_device: settings?.input_device,
+      joystick_dead_zone: settings?.joystick_dead_zone, joystick_response: settings?.joystick_response,
+      joystick_calibration: settings?.joystick_calibration };
+    return frontendReply(frame.body, { joystick, briefing, soundVolume: settings?.sound_volume, phase, level_id, paused, asset_revision, running: this.running,
       abandon_open: this.menuState === 13 || this.menuState === 14,
       command: frame.command, music: settings?.music_enabled, volume: settings?.music_volume });
   }

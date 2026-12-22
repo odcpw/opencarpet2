@@ -25,7 +25,8 @@ impl Mc2Simulation {
                     .collect();
                 self.install_learned_spell_families(&families, None)
                     .map_err(|error| error.to_string())?;
-                self.shared_spells.unlock_debug_spell_tiers();
+                self.unlock_debug_spell_tiers(&families, command == DebugCommand::GiveAll)
+                    .map_err(|error| error.to_string())?;
                 self.sync_spell_fire_context();
                 if command == DebugCommand::GiveAll {
                     self.restore_debug_vitals(true, None);

@@ -1,6 +1,14 @@
 // Both liquid and bank use the same moving field in world coordinates.
 // Integer repeats close across the torus. Mipmaps soften the lines in flight.
 export const shoreLightGlsl = /* glsl */ `
+  // Run-up and drainage share the same long waves on both sides of
+  // the waterline. The second sample lags the crest as shingle drains.
+  float swash(vec2 p,float seconds) {
+    vec2 phase=p*(6.28318530718/1024.);
+    float a=dot(phase,vec2(21.,-39.))+seconds*1.49;
+    float b=dot(phase,vec2(-44.,17.))+seconds*.87;
+    return .51+.32*sin(a+.71*sin(b))+.17*sin(b);
+  }
   float causticLace(vec2 p,vec2 dx,vec2 dy,float seconds) {
     // In the small-slope limit the projected ray bundle has Jacobian
     // I + k*H(height). The determinant is its change in area. Overlap

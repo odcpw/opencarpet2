@@ -3,7 +3,7 @@ import { terrainHeight, wrappedDelta, type TerrainPlanes, type WorldAssetManifes
 import { batch, publish } from './architectural-batch';
 import { LivingEdges } from './living-edges';
 import { LivingRoofs } from './living-roofs';
-import { openings } from './building-materials';
+import { openings, wallDamage } from './building-materials';
 import type { BiomeId } from './atmosphere';
 import { spellLightUniformsGlsl } from './world-lighting';
 
@@ -13,7 +13,7 @@ const address = (x: number, z: number) => (x&255) | ((z&255)<<8);
 const scan = Array.from({length:49*49}, (_,i) => ({x:i%49-24,z:Math.floor(i/49)-24}))
   .filter(p => p.x*p.x+p.z*p.z<=24*24)
   .sort((a,b) => a.x*a.x+a.z*a.z-b.x*b.x-b.z*b.z);
-const stone = (tile: number) => tile===8 || tile===9 || (tile>=21 && tile<=27);
+const stone = (tile: number) => tile===8 || tile===9 || wallDamage(tile)>0 || (tile>=21 && tile<=27);
 
 /** Trim uses the same origin and UV axes as its source face. Only planar
  * fronts get projecting pieces. A collapsed corner keeps its painted detail. */
@@ -29,6 +29,7 @@ export class LivingArchitecture {
   private readonly particles = Array.from({length:CHIPS}, () => ({
     p:new THREE.Vector3(), v:new THREE.Vector3(), life:0, seed:0, clay:false,
   }));
+  onBreak?: (x:number,y:number,z:number,collapse:boolean)=>void;
   private cursor = 0;
   private sx = Infinity;
   private sz = Infinity;
@@ -148,18 +149,38 @@ export class LivingArchitecture {
     this.stone(u,top-height*.5,1.22,0,0,height+.27,door?.36:.232,0xffcb77);
   }
 
+  // A shaded timber screen breaks up the unlit street panels. Keep the
+  // folded corner blank and use the existing trim and carving batches.
+  private screen(accent:number, close:boolean) {
+    this.ledge(16,21,13,7,.11,0x392426);
+    this.sill(16,24.5,13);
+    for (const x of [9.5,16,22.5]) this.ledge(x,21,1,7,.21,0x99532e);
+    this.ledge(16,17.4,15,.58,.38,accent);
+    this.ledge(16,17,16,.28,.45,0xc78949);
+    if (close) {
+      for (let j=0;j<8;j++) this.stone(16,18.15+j*.8,12.4,0,0,.42,.16,j%2 ? 0xac6b3d : 0x985733);
+      for (const x of [10,22]) this.stone(x,17.96,1.5,0,0,.63,.33,0xe9af5e);
+    }
+  }
+
+  private sill(u:number, bottom:number, width:number) {
+    this.ledge(u,bottom+.26,width+3,.52,.31,0xf0d3a4);
+    this.ledge(u,bottom+.65,width+1.9,.27,.19,0xa46e40);
+  }
+
   private belt(width:number) {
     this.ledge(width*.5,14.55,width,.44,.17,0xc89b71);
   }
 
-  private inlay(width:number) {
+  private inlay(width:number, accent:number) {
     this.stone(width*.5,14.18,width,0,0,.27,.242,0xe4b57e);
     this.stone(width*.5,14.96,width,0,0,.32,.204,0x544231);
-    for(let i=2;i<width-1;i+=4) this.stone(i,14.55,.77,.32,-.77,.32,.233,0x50969a);
+    for(let i=2;i<width-1;i+=4) this.stone(i,14.55,.77,.32,-.77,.32,.233,accent);
   }
 
   private place(planes: TerrainPlanes,x: number,z: number) {
-    const at=address(x,z), tile=planes.types[at]!;
+    const at=address(x,z), source=planes.types[at]!;
+    const damage=wallDamage(source), tile=damage ? 26 : source;
     if (tile<21 || tile>27) return;
     if (tile<=22 || tile===27) this.edges.fit(planes,x,z);
 
@@ -181,6 +202,9 @@ export class LivingArchitecture {
     this.down.set(4*vx,(bottom-top)*.5,4*vz).divideScalar(32);
     this.out.crossVectors(this.along,this.down).normalize();
     if (this.out.y<0) this.out.negate();
+    // Stable ceramic colours follow the wall through sector changes and wrapping.
+    const kiln = Math.imul(at ^ (at >> 5), 0x9e3779b1) >>> 30;
+    const accent = kiln===0 ? 0x327c91 : kiln===1 ? 0xb0633a : kiln===2 ? 0x50969a : 0x487b64;
     const close=(x-this.sx)**2+(z-this.sz)**2<=14*14;
     if (corner) {
       // Follow the same UV fold as the plaster on the return. The belt
@@ -193,11 +217,11 @@ export class LivingArchitecture {
           if(this.out.y<0)this.out.negate();
         }
         this.belt(13.8);
-        if(close)this.inlay(13.8);
+        if(close)this.inlay(13.8,accent);
         if(!face) {
           for(const [u,t,w,b] of openings(this.biome,tile)){
             if(close) this.arch(u,t,w,b);
-            this.ledge(u,b+.26,w+2,.52,.31,0xf0d3a4);
+            this.sill(u,b,w);
           }
         }
       }
@@ -211,11 +235,32 @@ export class LivingArchitecture {
     if(close) {
       // Rafter ends, a cut-stone string course and a narrow tiled frieze.
       for(let i=1;i<32;i+=2) this.stone(i,.91,1.02,0,0,.52,.29,0x865132);
-      this.inlay(32);
+      this.inlay(32,accent);
     }
+    if (damage) {
+      if (this.biome!=='cave') {
+        this.sill(16,24.5,13);
+        for(const x of [9.5,22.5]) this.ledge(x,21,1,7,.21,0x673821);
+        for(let j=0;j<8;j++) {
+          const length=6.3-damage*(1.1+.72*Math.sin(1.7*j));
+          for(const side of [-1,1]) this.stone(16+side*(6-length/2),18.15+j*.8,length,
+            side*.17*damage*Math.cos(j*31+side*17),0,.42,.16,j%2 ? 0x693c28 : 0x855135);
+        }
+      }
+      return;
+    }
+    if (tile===26 && this.biome!=='cave') this.screen(accent,close);
     for (const [u,top,width,bottom,door] of openings(this.biome,tile)) {
       if(close) this.arch(u,top,width,bottom,door);
       if (door) {
+        if(close && this.biome!=='cave') {
+          // A tiled canopy carried by two timber brackets, and a worn step.
+          this.ledge(u,top-1.41,width+3.2,.83,.88,accent);
+          this.ledge(u,top-.94,width+3.6,.32,.92,0xc99b66);
+          this.ledge(u,bottom-.37,width+1.57,.74,.49,0xa68b73);
+          for(const side of [-1,1])
+            this.ledge(u+side*(width*.5+.69),top-.19,1.01,1.97,.56,0x673d27);
+        }
         for (const sign of [-1,1]) {
           const edge = u+sign*(width*.5+.72);
           this.ledge(edge,(top+bottom)*.5+1.55,1.48,bottom-top-3.1,.24,0xe7c697);
@@ -223,8 +268,7 @@ export class LivingArchitecture {
           this.ledge(edge,bottom-.83,2.45,1.66,.36,0xa7866a);
         }
       } else {
-        this.ledge(u,bottom+.26,width+3,.52,.31,0xf0d3a4);
-        this.ledge(u,bottom+.65,width+1.9,.27,.19,0xa46e40);
+        this.sill(u,bottom,width);
       }
     }
   }
@@ -237,18 +281,22 @@ export class LivingArchitecture {
     if (Math.abs(dx)>26 || Math.abs(dz)>26) return;
     this.stale=true;
     const loss = previous.heights[i]!-planes.heights[i]!;
-    if (loss<6 || dx*dx+dz*dz>20*20) return;
+    const hit=wallDamage(planes.types[i]!)>0 && previous.types[i]!==planes.types[i];
+    if ((!hit && loss<6) || dx*dx+dz*dz>20*20) return;
     const old=previous.types[i]!;
     if (!stone(old) && !stone(previous.types[address(x-1,z)]!) && !stone(previous.types[address(x,z-1)]!) &&
         !stone(previous.types[address(x-1,z-1)]!)) return;
+    const px=x*4+(hit?2:0), pz=z*4+(hit?2:0);
+    this.onBreak?.(px,terrainHeight(planes,px,pz),pz,!hit);
     for (let j=0;j<5;j++) {
       const chip=this.particles[this.cursor++%CHIPS]!;
       const seed=(Math.imul(i*7+j+1,0x9e3779b1)>>>0)/4294967296;
       const angle=seed*Math.PI*2;
       chip.seed=seed;
-      chip.life=3.5+seed;
+      chip.life=hit ? 2+seed : 13+seed*5;
       chip.clay=old===21 || old===22;
       chip.p.set(x*4,previous.heights[i]!*.5,z*4);
+      if(hit) chip.p.set(x*4+2,terrainHeight(planes,x*4+2,z*4+2)+.5,z*4+2);
       chip.v.set(Math.cos(angle)*(2+j),2+seed*6,Math.sin(angle)*(2+j));
     }
   }
@@ -289,7 +337,10 @@ export class LivingArchitecture {
       if (p.y<=floor) {
         if (floor<.1) { chip.life=0; continue; }
         p.y=floor;
-        v.multiplyScalar(.54);
+        // Broad clay fragments lose more energy on the first bounce.
+        // Tangential momentum decays continuously after settling.
+        const drag=v.y< -1 ? (chip.clay ? .41 : .61) : Math.exp(-step*9);
+        v.multiplyScalar(drag);
         v.y=v.y< -1 ? -v.y*.48 : 0;
       }
       const pose=this.pose, scale=(.18+.49*seed)*Math.min(1,chip.life*2);

@@ -22,6 +22,21 @@ const FAR_RELIEF = 20;
 const MAX_CONTACT_SHADOWS = 512;
 export const SPRITE_SHADOW_LAYER = 3;
 
+// A single Meteor can spawn hundreds of equal-sized blasts in a widening
+// ring. Break those into small jets with a few larger flares. Match the
+// caster and the local impact, and keep each jet stable across sprite frames.
+function meteorJet(row: WorldSprite, frame: WorldFrame): THREE.Vector3 | undefined {
+  const cues = frame.spellVisuals;
+  if (!cues) return;
+  for (let i = 0; i < cues.length; i += 8) {
+    if (cues[i + 2] !== 9 || cues[i + 3] !== 2 || cues[i + 1] !== row.source) continue;
+    const dx = wrappedDelta(cues[i + 4]!, row.x, 65536), dz = wrappedDelta(cues[i + 5]!, row.y, 65536);
+    const dy = ((cues[i + 6]! << 16) >> 16) - row.z;
+    if (dx * dx + dy * dy + dz * dz < (48 * UNIT) ** 2)
+      return new THREE.Vector3(dx, dy, dz).divideScalar(UNIT);
+  }
+}
+
 export function castsContactShadow(row: WorldSprite): boolean {
   return row.entity > 0 && row.entity < 1000 && row.height >= 4 &&
     (row.pixelMode <= 1 || row.pixelMode === 4 || row.pixelMode === 5) &&
@@ -180,11 +195,11 @@ export class VoxelSprites {
   private readonly bySlot = new Map<number, WorldSprite>();
   private readonly scene: THREE.Scene;
   private readonly relief: boolean;
-  private readonly impacts=new Map<number,{source:number,start:bigint}>();
+  private readonly impacts=new Map<number,{source:number,start:bigint,jet?:THREE.Vector3}>();
   private readonly caveBillboards: boolean;
   private readonly bank: number;
   private spriteAlbedo?: SpriteAlbedoAtlas;
-  private albedoTexture?: THREE.CanvasTexture;
+  private albedoTexture?: THREE.CanvasTexture<SpriteAlbedoAtlas['image']>;
   private readonly shadeBytes: Uint8Array;
   private readonly blendBytes: Uint8Array;
   private readonly unavailable: Set<number>;
@@ -214,6 +229,9 @@ export class VoxelSprites {
   private readonly frustum = new THREE.Frustum();
   private readonly projection = new THREE.Matrix4();
   private readonly sphere = new THREE.Sphere();
+  private readonly jetQuat = new THREE.Quaternion();
+  private readonly jetCenter = new THREE.Vector3();
+  private readonly jetAxis = new THREE.Vector3(0, 0, 1);
   private readonly worldQuat = new THREE.Quaternion();
   private readonly eye = new THREE.Vector3();
 
@@ -731,7 +749,7 @@ export class VoxelSprites {
   }
 
   /** Match the program key of a live effect without allocating an atlas or a batch. */
-  effectProgram(geometry: THREE.BufferGeometry): THREE.InstancedMesh {
+  effectProgram(geometry: THREE.BufferGeometry = new THREE.PlaneGeometry(1, 1)): THREE.InstancedMesh {
     const card = new THREE.InstancedMesh(geometry, this.translucent, 1);
     card.setColorAt(0, this.color);
     return card;
@@ -900,7 +918,7 @@ export class VoxelSprites {
     for (const row of frame.sprites) {
       this.bySlot.set(row.entity,row);
       if (!this.relief && explosion(row) && this.impacts.get(row.entity)?.source!==row.source) {
-        this.impacts.set(row.entity,{source:row.source,start:frame.tick});
+        this.impacts.set(row.entity,{source:row.source,start:frame.tick,jet:meteorJet(row, frame)});
       }
     }
     for (const id of this.impacts.keys()) {
@@ -937,14 +955,27 @@ export class VoxelSprites {
       const image = this.images.get(row.selector);
       if (!image) { if (this.unavailable.has(row.selector)) continue; throw new Error(`Unbound native TMAP ${row.selector}`); }
       if (row.pixelMode > 8) throw new Error(`Unsupported native sprite pixel mode ${row.pixelMode}`);
-      const h = row.height / UNIT, x = this.eye.x + wrappedDelta(sx / UNIT, this.eye.x), z = this.eye.z + wrappedDelta(sy / UNIT, this.eye.z);
+      const blast = !this.relief && explosion(row);
+      const impact = blast ? this.impacts.get(row.entity) : undefined;
+      const seed = impact ? (row.entity * 0.61803399) % 1 : 0;
+      const h = (row.height / UNIT) * (impact?.jet ? 0.17 + 0.68 * seed ** 2 : 1);
+      const x = this.eye.x + wrappedDelta(sx / UNIT, this.eye.x), z = this.eye.z + wrappedDelta(sy / UNIT, this.eye.z);
       this.pos.set(x, sz / UNIT, z);
-      this.sphere.center.set(0, h / 2, 0).applyQuaternion(this.worldQuat).add(this.pos);
+      let rotation = this.worldQuat;
+      if (impact?.jet) {
+        // Point the trailing edge back at the impact in perspective, even
+        // when flying through it. A little scatter breaks up the spokes.
+        const head = this.sphere.center.copy(this.pos).applyMatrix4(camera.matrixWorldInverse);
+        const end = this.jetCenter.addVectors(this.pos, impact.jet).applyMatrix4(camera.matrixWorldInverse);
+        const right = end.x * head.z - head.x * end.z, up = end.y * head.z - head.y * end.z;
+        const angle = Math.atan2(right, -up) + 0.57 * ((row.entity * 0.41421) % 1 - 0.5);
+        rotation = this.jetQuat.setFromAxisAngle(this.jetAxis, angle).premultiply(this.worldQuat);
+      }
+      this.sphere.center.set(0, h / 2, 0).applyQuaternion(rotation).add(this.pos);
       this.sphere.radius = Math.hypot(h * image.width / image.height, h, h * .2) / 2;
       const visible = this.frustum.intersectsSphere(this.sphere);
       const spark = !this.relief && isFireball(row);
       const fire = !this.relief && standingFire(row);
-      const blast = !this.relief && explosion(row);
       const plume = !this.relief && checkpointSmoke(row);
       const transparent = plume || fire || blast || spark || row.pixelMode === 2 || row.pixelMode === 3 || row.pixelMode >= 6;
       const noReflection = transparent || row.entity <= 0 || row.entity >= 1000 || (row.controlFlags & 0x20) !== 0;
@@ -1012,16 +1043,17 @@ export class VoxelSprites {
         batch = { mesh, capacity, used: previous?.used ?? 0, touched: this.serial }; this.scene.add(mesh); this.batches.set(key, batch);
       }
       this.scale.set(row.mirrored ? -h : h, h, h);
-      this.matrix.compose(this.pos, this.worldQuat, this.scale); batch.mesh.setMatrixAt(batch.used, this.matrix);
+      if (impact?.jet) this.scale.x *= 0.048 + 0.037 * seed;
+      this.matrix.compose(this.pos, rotation, this.scale); batch.mesh.setMatrixAt(batch.used, this.matrix);
       const smoke = plume || (!this.relief && transparent && row.baseTmap === 63 && row.renderParameter >= 9 && row.renderParameter <= 16);
       const flags = 128 * Number(blast) + 64 * Number(fire) + 32 * Number(spark) + 16 * Number(smoke) + Number(noReflection) + (this.opaque.defines.CAVE_LIGHTING
         ? 2 * Number(isFireball(row)) + 4 * Number(this.relief ? isCaveMushroom(row) : isLivingMushroom(row)) : 0) + 8 * Number(isDemonPortal(row));
       const pixelMode = this.relief ? row.pixelMode : landscapeSpritePixelMode(row.pixelMode);
       this.color.setRGB(pixelMode / 255 + flags, row.ownerColor / 255, (row.brightness >> 8) / 255);
       if (fire || blast || smoke) {
-        this.color.g=(row.entity*.61803399)%1;
+        this.color.g=impact ? seed : (row.entity*.61803399)%1;
         if (smoke) this.color.b=plume ? (row.renderParameter-67)/7 : -1;
-        if (blast) this.color.b=Math.min(.995,Number(this.frame.tick-this.impacts.get(row.entity)!.start)/6);
+        if (impact) this.color.b=Math.min(.995,Number(this.frame.tick-impact.start)/6 + (impact.jet ? 0.14 + 0.14 * (1 - seed) : 0));
       }
       batch.mesh.setColorAt(batch.used, this.color); batch.used++; batch.touched = this.serial;
       if (visible) {
@@ -1104,6 +1136,7 @@ export class VoxelSprites {
     }
     for (const key of this.batches.keys()) this.removeBatch(key);
     this.releaseSpriteBuffers();
+    if (this.spriteAlbedo && 'close' in this.spriteAlbedo.image) this.spriteAlbedo.image.close();
     this.flatMaterials.clear(); this.flatTextures.clear(); this.shapeTextures.clear();
     this.illustrations.clear();
     this.geometries.clear(); this.palette.dispose(); this.shade.dispose(); this.blend.dispose(); this.opaque.dispose(); this.translucent.dispose();

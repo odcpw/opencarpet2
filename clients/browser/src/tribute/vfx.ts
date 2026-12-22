@@ -7,7 +7,7 @@ import type { WindField } from './wind';
 
 const CAPACITY = 1024, AMBIENT_LIMIT = 720, MAX_SCORCH = 32;
 const UNIT = 64, WORLD = 1024, WATER_Y = 0.24;
-const STEAM = 0, SPRAY = 1, SMOKE = 2, EMBER = 3;
+const STEAM = 0, SPRAY = 1, SMOKE = 2, EMBER = 3, CHAFF = 4, POWDER = 5;
 const SHOT = 1, CONTACT = 2, EXPLOSION = 3, FIRE = 4, SPLASH = 5;
 const TAU = Math.PI * 2;
 
@@ -161,6 +161,9 @@ const fragmentShader = /* glsl */`
           alpha = density * (.45 + .37 * billow);
         #endif
       }
+    } else if (kind == 4 || kind == 5) {
+      color=kind==4 ? vec3(.94,.71,.33)*sunColor : vec3(.58,.76,.98);
+      alpha=(1.-smoothstep(.03,.94,rr))*(kind==4 ? .67 : .38);
     } else if (kind == 1) {
       float glint = 1. - smoothstep(.02,.32,length(disc - vec2(-.18,.25)));
       color = mix(vec3(.57,.82,.96),vec3(1.6),glint);
@@ -218,6 +221,10 @@ export class TributeVfx {
   // A projectile and its separately allocated impact sprite can report the same contact in adjacent packets.
   private readonly recent = new Float32Array(64 * 4); // x, y, z, timestamp
   private readonly reportedBy = new Int8Array(64); // +1 native explosion, -1 inferred contact, 0 consumed
+  // A contact can be reported in two different slots. Publish the
+  // pressure wave only after the existing impact deduplication.
+  private readonly waves=Array.from({length:3},()=>new THREE.Vector4(0,0,0,2));
+  private waveHead=0;
   private recentHead = 0;
   private readonly scorch = {
     scorchCount: { value: 0 }, scorchCenters: { value: new Float32Array(MAX_SCORCH * 2) },
@@ -255,6 +262,8 @@ export class TributeVfx {
     this.count = this.geometry.instanceCount = this.burnerCount = this.scorch.scorchCount.value = 0;
     this.byEntity.fill(0);
     this.reportedBy.fill(0);
+    this.waveHead=0;
+    for(const wave of this.waves) wave.w=2;
     this.elapsed = this.lastWake = this.recentHead = 0;
     this.seed = 0x25a95d;
   }
@@ -280,6 +289,7 @@ export class TributeVfx {
     this.elapsed += dt;
     const dx = wrappedDelta(cameraPos.x, this.eye.x), dz = wrappedDelta(cameraPos.z, this.eye.z);
     const hadCamera = this.previous !== null;
+    if(this.living) wind.sweep(cameraPos.x,cameraPos.y,cameraPos.z,dx,dz,dt,hadCamera);
     this.eye.copy(cameraPos);
     const breeze = wind.sample(timeSec, biome);
     this.uniforms.breeze.value.set(breeze.dirX * breeze.speed, breeze.dirZ * breeze.speed);
@@ -290,6 +300,16 @@ export class TributeVfx {
     this.fadeScorch(dt);
     if (frame !== this.previous) this.observe(frame, planes);
     this.emitTrails(frame, planes, dt);
+    if(this.living) {
+      const {pulses,pulseCount}=wind.uniforms;
+      pulseCount.value=0;
+      for(const wave of this.waves) {
+        if(wave.w>=.9) continue;
+        pulses.value[pulseCount.value++]!.set(cameraPos.x+wrappedDelta(wave.x,cameraPos.x),
+          wave.y,cameraPos.z+wrappedDelta(wave.z,cameraPos.z),wave.w);
+        wave.w+=dt;
+      }
+    }
     const distance = Math.hypot(dx, dz);
     // Sample the same live liquid mask as the water mesh. The native cave
     // solid bit alone would emit spray from sealed floor-to-roof columns.
@@ -307,6 +327,21 @@ export class TributeVfx {
         this.emit(STEAM, x, WATER_Y, z, .34);
         this.emit(SPRAY, x, WATER_Y, z, .43);
         this.lastWake = this.elapsed;
+      }
+    }
+    if(this.living && hadCamera && dt>0 && wind.uniforms.carpet.value.w>.29 &&
+        this.elapsed-this.lastWake>.075 && this.count<AMBIENT_LIMIT && distance>.001) {
+      const x=cameraPos.x-dx/distance, z=cameraPos.z-dz/distance;
+      const h=landHeight(planes,x,z), gap=cameraPos.y-h;
+      const type=planes.types[((Math.floor(z/4)&255)<<8)|(Math.floor(x/4)&255)]!;
+      if(h>WATER_Y && gap>0 && gap<3.2 && (type<6 || type>=35) && !waterAt(planes,x,z,this.liquid)) {
+        this.lastWake=this.elapsed;
+        for(const sign of [-1,1]) {
+          const m=this.count*4;
+          this.emit(this.molten ? EMBER : biome==='night' ? POWDER : CHAFF,x,h,z,.49,.84);
+          this.motion[m]=sign*dz/distance*3;
+          this.motion[m+2]=-sign*dx/distance*3;
+        }
       }
     }
     this.geometry.instanceCount = this.count;
@@ -411,6 +446,7 @@ export class TributeVfx {
     if (matchOtherSlot && this.matchedReport(x, y, z, origin)) return;
     const splash = water && nearSurface;
     const baseY = nearSurface ? surface : y;
+    if(this.living) this.waves[this.waveHead++%this.waves.length]!.set(x,baseY,z,0);
     if (nearSurface && !water) this.addScorch(x, z, surface);
     if (splash && this.molten) {
       for (let i=0; i<17 && this.count<CAPACITY; i++) this.emit(EMBER,x,baseY,z,1.28,.52+this.random());
@@ -456,6 +492,33 @@ export class TributeVfx {
   private random(): number {
     this.seed = (Math.imul(1664525, this.seed) + 1013904223) >>> 0;
     return this.seed / 4294967296;
+  }
+
+  liquidAt(planes:TerrainPlanes,x:number,z:number) {
+    return waterAt(planes,x,z,this.liquid);
+  }
+
+  shockFront(x:number,y:number,z:number,water:boolean) {
+    this.waves[this.waveHead++%this.waves.length]!.set(x,y,z,0);
+    for(let j=0;j<18 && this.count<AMBIENT_LIMIT;j++)
+      this.emit(water?SPRAY:POWDER,x,y,z,1.9,water?1.8:-1.25);
+  }
+
+  meteorStrike(x:number,y:number,z:number,water:boolean) {
+    this.shockFront(x,y,z,water);
+    if(!water) this.addScorch(x,z,y);
+    for(let i=0;i<20 && this.count<AMBIENT_LIMIT;i++) {
+      this.emit(water?STEAM:SMOKE,x,y,z,1.75+(i%4)*.47,2.3);
+      this.emit(water?SPRAY:EMBER,x,y,z,2.55,-2.1);
+    }
+  }
+
+  masonryBreak(x:number,y:number,z:number,collapse:boolean) {
+    if (collapse && y>WATER_Y) this.addScorch(x,z,y);
+    for(let j=0;j<(collapse?6:2) && this.count<AMBIENT_LIMIT;j++) {
+      this.emit(POWDER,x,y,z,1.34,-.86);
+      this.emit(SMOKE,x,y,z,collapse?1.82:.71,1.25);
+    }
   }
 
   private emit(kind: number, x: number, y: number, z: number, scale: number, lifetime?: number): void {

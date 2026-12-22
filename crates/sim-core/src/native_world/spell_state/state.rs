@@ -74,6 +74,10 @@ pub struct CampaignSpellState {
     /// owner-package field.
     pub(in crate::native_world) free_spell_usage: bool,
 
+    /// The local All spells cheat waives both personal and Castle mana.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(in crate::native_world) debug_free_casting: bool,
+
     /// Published v1 local-player Fireball cost, when it differs from the
     /// original package baseline. Other participants keep the source rows.
     #[serde(default, skip_serializing_if = "Option::is_none")]

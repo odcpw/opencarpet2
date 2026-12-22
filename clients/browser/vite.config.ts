@@ -1,11 +1,18 @@
 import { compileFlightInput } from "./build-flight.mjs";
 import { defineConfig } from "vite";
 import { resolve } from "node:path";
+import { gzipSync } from "node:zlib";
 import { readFileSync } from "node:fs";
 
 export default defineConfig(({ mode }) => ({
   define: mode === "original" || mode === "development"
-    ? { __FLIGHT_INPUT_WASM__: JSON.stringify(compileFlightInput().toString("base64")) }
+    ? {
+        __FLIGHT_INPUT_WASM__: JSON.stringify(compileFlightInput().toString("base64")),
+        // Keep the generated programs auditable in source. Only the lazy
+        // WebGPU module references the compressed payload.
+        __OUTDOOR_WGSL__: JSON.stringify(gzipSync(JSON.stringify(JSON.parse(readFileSync(
+          resolve(import.meta.dirname, "src/tribute/outdoor.wgsl.json"), "utf8"))), { level: 9 }).toString("base64")),
+      }
     : {},
   base: mode === "gates" ? "./" : "/",
   publicDir: mode === "gates" ? false : "public",

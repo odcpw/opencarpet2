@@ -1,14 +1,30 @@
+import { spellArt } from './spell-art';
 import * as THREE from 'three';
 import type { OriginalHud, OriginalHudSkin, OriginalHudState } from '../original-hud';
 import { Instrument, TAU, azure, brass, disc, gold, ink, ivory, jewel, label, linear, path, ruby, type Pen } from './living-ink';
 import { LivingOverlays } from './living-overlays';
 
-function compass(c: Pen, map: HTMLCanvasElement, x:number, y:number) {
-  c.save(); c.translate(x,y);
+// Preserve the original drawing order where the marks, jewels and inner rim
+// overlap the moving map. Only the shadow and brass backing are independent.
+function compassFrame(target: Pen) {
+  const canvas=document.createElement('canvas');
+  canvas.width=target.canvas.width; canvas.height=target.canvas.height;
+  const c=canvas.getContext('2d')!;
+  c.setTransform(target.getTransform());
+  c.translate(64,64);
   c.shadowColor='#030407dd'; c.shadowBlur=13; c.shadowOffsetY=4;
   disc(c,0,0,62,ink);
   c.shadowBlur=c.shadowOffsetY=0;
   disc(c,0,0,61,ink,brass(c,-61,122),2.5);
+  return canvas;
+}
+
+function compass(c: Pen, map: HTMLCanvasElement, frame: HTMLCanvasElement) {
+  c.save();
+  c.resetTransform();
+  c.drawImage(frame,0,0);
+  c.restore();
+  c.save(); c.translate(64,64);
   c.save();
   disc(c,0,0,56); c.clip();
   c.imageSmoothingEnabled=true;
@@ -27,50 +43,6 @@ function compass(c: Pen, map: HTMLCanvasElement, x:number, y:number) {
   // The source draws the player and heading into the map itself.
   c.restore();
 }
-
-function magic(c: Pen, family: number) {
-  // Hand, grid and tier placements share a single emblem for each family.
-  if (family === 0) {
-    path(c,'M21 -14 Q17 -6 9 -8 Q13 -10 14 -15 Q5 -8 -7 -9 C-23 -9 -23 10 -12 13 Q-4 18 7 6 L2 7 Q16 4 19 -5 L10 0Z',
-      linear(c,-11,24,['#ffbc31','#fb5614','#ab1f10']),'#ffdc82',.7);
-    path(c,'M10 -6 Q5 1 -2 -1 L0 -5 Q-14 -10 -16 3 Q-13 17 0 8 L-4 8 Q9 6 10 -6','#ffd24a');
-    disc(c,-9,4,5.6,'#fffcd7');
-    disc(c,10,8,1.2,'#ffab29');disc(c,-10,-13,1.1,'#fff1ad');
-  } else if (family===1) {
-    path(c,'M-22 0Q0 -22 22 0Q0 21 -22 0Z','#351945','#f0b2f1',1.2);
-    disc(c,0,0,10,linear(c,-10,20,['#ffe7ab','#e477be','#6923ab']),'#ffbbec',1);
-    jewel(c,0,0,5,[ivory,'#ffc752','#d84a27']);
-    path(c,'M0 -21L2 -13 0 -11 -2 -13Z M0 21L-2 13 0 11 2 13Z M-14 -14L-8 -11 -10 -10Z M14 -14L8 -11 10 -10Z',gold);
-  } else if (family===2) {
-    c.translate(-17,-21);
-    holdings(c,2,false,'#95bedc');
-  } else if (family===3) {
-    path(c,'M-23 -7H-7L-10 -4Z M-22 1H-4L-8 4Z M-18 9H2L-2 11Z',gold);
-    path(c,'M-7 -10Q3 -8 9 -12L5 -4 8 3Q19 3 19 9L14 11H-5L-9 6 -4 -1Z',
-      linear(c,-12,24,['#ffe3ab','#c47d3b','#712b30']),ivory,1);
-    path(c,'M1 -6Q-7 -7 -15 -13Q-11 1 -4 3L2 0Z',linear(c,-12,15,['#edfffd','#83bde2']),ivory,.7);
-    path(c,'M-6 8H17 M-11 -6L-4 -2',undefined,gold,1.4);
-  } else if (family===5) {
-    path(c,'M0 14C-26 -2 -10 -18 0 -8C10 -18 26 -2 0 14Z',linear(c,-12,25,ruby),gold,1);
-    path(c,'M-2 -7H2V-3H6V1H2V5H-2V1H-6V-3H-2Z',ivory);
-  } else if (family===6) {
-    path(c,'M0 -15Q5 -10 14 -11Q16 8 0 15Q-16 8 -14 -11Q-5 -10 0 -15Z',
-      linear(c,-14,29,['#ceeaff','#6185cd','#29376d']),ivory,1.3);
-    path(c,'M0 -11L11 -8Q11 4 0 11Z','#29316599');
-    jewel(c,0,-1,5.5,azure);
-  } else if (family===11) {
-    path(c,'M-17 -14Q-7 -8 3 -11L2 0Q19 2 18 10L4 12H-10L-14 7 -9 2Z','#989aca45','#c1b2e1',.9);
-    path(c,'M-21 6H-14M-19 -1H-4M-20 -6H-8M-9 7H6',undefined,ivory,1.1);
-    jewel(c,10,-6,2.8,azure);
-  } else if (family===12) {
-    path(c,'M-22 2Q0 -19 22 2Q3 21 -22 2Z',ivory,gold,1.1);
-    disc(c,0,1,9,linear(c,-8,18,['#95fce4','#3d8079','#1e3143']),ink,.8);
-    disc(c,0,1,4,ink);disc(c,3,-2,2,ivory);
-    path(c,'M0 -11V-16 M-10 -9L-13 -13 M10 -9L13 -13',undefined,gold,1.4);
-  }
-}
-
-const emblems = new Set([0,1,2,3,5,6,11,12]);
 
 // A narrow chamfer and inlaid brass edge keep the silhouette of the stone
 // panels. Bake these surfaces once per size, including the quiet empty bays.
@@ -172,18 +144,29 @@ export class LivingHud implements OriginalHudSkin {
   private readonly map: Instrument;
   private readonly grid: Instrument;
   private readonly pixels = new ImageData(64,64);
+  private readonly chartWords = new Uint32Array(this.pixels.data.buffer);
+  private readonly lastChart = new Uint32Array(64*64);
+  private lastHint?: string;
+  private readonly bezel: HTMLCanvasElement;
   private readonly chart = document.createElement('canvas');
   private readonly frames = new Map<string,HTMLCanvasElement>();
   private readonly art = new Map<number,HTMLCanvasElement>();
   private source?: OriginalHud;
+  private stripKey?: string;
+  private readonly stripPalette = new Uint8Array(768);
+  reuseStatusStrip = false;
   private state!: OriginalHudState;
   private palette!: Uint8Array;
 
+  private readonly nocturnal: boolean;
+
   constructor(scene: THREE.Scene, biome: string) {
+    this.nocturnal = biome !== 'day';
     this.overlay = new LivingOverlays(scene,biome);
     this.chart.width=this.chart.height=64;
     this.strip = new Instrument(scene,640,48,2);
     this.map = new Instrument(scene,340,132,1.5);
+    this.bezel=compassFrame(this.map.pen);
     this.grid = new Instrument(scene,640,114,2);
   }
 
@@ -199,21 +182,44 @@ export class LivingHud implements OriginalHudSkin {
   begin(hud: OriginalHud, state: OriginalHudState, palette: Uint8Array, scene: Uint8Array) {
     this.state=state;
     this.palette=palette;
-    if (hud!==this.source) { this.source=hud; this.art.clear(); }
+    if (hud!==this.source) { this.source=hud; this.art.clear(); this.stripKey=undefined; }
     const flight=!state.world_map;
     const status=flight && !!state.hud && state.top_bar_visible!==false;
     const flash=!flight && !!state.hand_selection_flash_ticks?.some(t=>t>0);
     this.strip.visible=status || flash;
     this.grid.visible=flight && !!state.spell_menu?.open;
     this.map.visible=flight && !!state.hud && !!state.minimap;
-    if (status || flash) this.strip.redraw();
+    this.reuseStatusStrip=false;
+    if (status && state.hud) {
+      // The native snapshot also contains clocks and continuously cycling colours.
+      // Only the castle and its optional goal marker use those palette phases.
+      const h=state.hud, top=state.source_top_status, castle=top?.castle_rows[0];
+      const key=JSON.stringify([
+        state.panels_opaque,h.left,h.right,h.minimap_panel_selector,h.castle_panel_selector,
+        h.balloon_panel_selector,h.player_panel_selector,h.player_icon_selector,h.life_mana_icon_selector,
+        h.life_palette_index,h.mana_palette_index,h.mana_max_palette_index,h.global_mana_denominator,
+        h.local_player_life,h.local_player_max_life,h.local_player_mana,h.local_player_max_mana,
+        top?.balloon_panel_selector,castle,castle && top?.balloon_icon_selector,castle && top?.balloons,
+        castle?.stage && h.color_phase_2,top?.mana_goal_percent,
+        castle?.stage && top?.mana_goal_percent && top.goal_palette_index,
+      ]);
+      this.reuseStatusStrip=this.stripKey===key && this.stripPalette.every((v,i)=>v===palette[i]);
+      if (!this.reuseStatusStrip) {
+        this.stripKey=key;
+        this.stripPalette.set(palette);
+        this.strip.redraw();
+      }
+    } else {
+      this.stripKey=undefined;
+      if (flash) this.strip.redraw();
+    }
     if (!flight) return;
     if (state.spell_menu?.open) {
       this.grid.pen.setTransform(2,0,0,2,0,0);
       this.grid.redraw().translate(0,-gridY);
     }
     if (!state.hud || !state.minimap) return;
-    const c=this.map.redraw(), data=this.pixels.data;
+    const data=this.pixels.data;
     for(let y=0;y<64;y++) for(let x=0;x<64;x++) {
       const i=y*64+x, index=scene[y*320+x]!, p=index*3;
       const land=index===state.minimap.terrain[i];
@@ -222,9 +228,13 @@ export class LivingHud implements OriginalHudSkin {
       data[i*4+2] = land ? palette[p+2]!*.89+34 : palette[p+2]!;
       data[i*4+3] = 255;
     }
+    const hint=hud.flightHint(), hintKey=hint ? JSON.stringify(hint) : '';
+    if (this.lastHint===hintKey && this.chartWords.every((v,i)=>this.lastChart[i]===v)) return;
+    this.lastHint=hintKey;
+    this.lastChart.set(this.chartWords);
     this.chart.getContext('2d')!.putImageData(this.pixels,0,0);
-    compass(c,this.chart,64,64);
-    const hint=hud.flightHint();
+    const c=this.map.redraw();
+    compass(c,this.chart,this.bezel);
     if (hint) {
       const onBar=hint.row>=29 && hint.row<=35;
       const x=onBar ? hint.x : 64+(hint.x-64)*.89;
@@ -254,14 +264,27 @@ export class LivingHud implements OriginalHudSkin {
     const tier=id>=179 && id<179+3*26;
     const family=hand ? id-123 : grid ? id-97 : tier ? Math.floor((id-179)/3) : -1;
     c.globalAlpha=transparent ? .48 : 1;
-    if (emblems.has(family) && tint===undefined) {
-      const size=hand ? .91 : tier ? .54 : .68;
-      c.translate(w/2,hand ? 18 : tier ? h/2 : 15);
-      if (tier && (id-179)%3) {
-        for(let i=0;i<(id-179)%3;i++) jewel(c,15,i*7-4,2.1,azure);
+    if (family>=0) {
+      // Cache at instrument resolution, including the muted discovered
+      // variant. The hot menu path only composites immutable canvases.
+      const key=id*257+(tint??256);
+      let face=this.art.get(key);
+      if(!face) {
+        face=document.createElement('canvas');
+        face.width=120;face.height=76;
+        const pen=face.getContext('2d')!;
+        pen.translate(60,38);pen.scale(2,2);
+        spellArt(pen,family,tier?(id-179)%3:-1,this.nocturnal);
+        if(tint!==undefined) {
+          pen.globalCompositeOperation='source-in';
+          pen.fillStyle='rgb('+this.palette.subarray(tint*3,tint*3+3).join(',')+')';
+          pen.fillRect(-30,-19,60,38);
+        }
+        this.art.set(key,face);
       }
-      c.scale(size,size);
-      magic(c,family);
+      const size=hand?.95:tier?.64:.72;
+      c.translate(w/2,hand?18:tier?h/2:14);
+      c.drawImage(face,-30*size,-19*size,60*size,38*size);
       return;
     }
     const key=id*257+(tint??256);
@@ -303,7 +326,12 @@ export class LivingHud implements OriginalHudSkin {
       } else if (id===hud.player_icon_selector) {
         wizard(c,color);
       } else if (castle && (id===castle.icon_selector || id===status?.balloon_icon_selector)) {
-        holdings(c,castle.stage,id===status?.balloon_icon_selector,color);
+        const balloon = id === status?.balloon_icon_selector;
+        holdings(c,castle.stage,balloon,color);
+        // Count live collectors, not the number of slots this stage can fill.
+        const value = balloon ? status.balloons.filter(b => b.present && b.life >= 0).length : castle.stage;
+        disc(c,28,32,7,ink,brass(c,25,14),1.1);
+        label(c,String(value),28,32,11);
       } else if (id!==hud.minimap_panel_selector) {
         if (w===128 && h===44) {
           const empty=id!==hud.player_panel_selector && (!castle || (id===castle.panel_selector && !castle.stage));

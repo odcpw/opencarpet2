@@ -1,7 +1,7 @@
 //! The source analogue/digital joystick scroll and button-release calibration.
 use super::confirmation::{ConfirmationScroll, Kind};
 use super::{FrontendAssets, FrontendSubscreen, FrontendUi};
-use crate::gfx::FrameBuf;
+use crate::gfx::{FrameBuf, pack_rgba};
 use crate::joystick::RawJoystickState;
 use crate::sdl::{Event, SC_DOWN, SC_UP};
 use crate::sim::Runtime;
@@ -9,6 +9,7 @@ use sim_core::game_runtime::preferences::{InputDevice, JoystickCalibration, Joys
 
 pub(super) struct JoystickSetup {
     selected: JoystickResponse,
+    position: [i16; 2],
     present: bool,
     minimum: Option<[i16; 2]>,
     maximum: Option<[i16; 2]>,
@@ -31,6 +32,7 @@ impl FrontendUi {
         self.notice = None;
         self.joystick_setup = Some(JoystickSetup {
             selected: rt.preferences_ref().joystick_response,
+            position: [0, 0],
             present: false,
             minimum: None,
             maximum: None,
@@ -103,13 +105,9 @@ impl FrontendUi {
     }
 
     pub(super) fn render_joystick_choices(&self, assets: &FrontendAssets, fb: &mut FrameBuf) {
-        if !self
-            .confirmation
-            .as_ref()
-            .is_some_and(|dialog| dialog.kind() == Kind::Joystick && dialog.ready())
-        {
+        let Some(dialog) = self.confirmation.as_ref().filter(|dialog| dialog.ready()) else {
             return;
-        }
+        };
         let Some(setup) = &self.joystick_setup else {
             return;
         };
@@ -117,6 +115,36 @@ impl FrontendUi {
             .campaign_dialog_font
             .as_ref()
             .unwrap_or(&assets.campaign_font);
+        if dialog.kind() == Kind::JoystickCalibration {
+            // Show raw travel, independent of the previous profile's centre.
+            let project = |[x, y]: [i16; 2]| {
+                (
+                    130 + i32::from(x) * 20 / 32767,
+                    293 + i32::from(y) * 20 / 32767,
+                )
+            };
+            let ink = pack_rgba(90, 59, 34, 255);
+            fb.draw_line(110, 293, 150, 293, ink);
+            fb.draw_line(130, 273, 130, 313, ink);
+            if let (Some(min), Some(max)) = (setup.minimum, setup.maximum) {
+                let (x, y) = project(min);
+                let (r, b) = project(max);
+                fb.draw_rect_outline(x, y, r - x + 1, b - y + 1, ink);
+            }
+            let (x, y) = project(setup.position);
+            fb.fill_rect(x - 2, y - 2, 5, 5, 74, 42, 22, 255);
+            fb.fill_rect(x - 1, y - 1, 3, 3, 255, 240, 176, 255);
+            let prompt = if setup.button_down {
+                "RELEASE"
+            } else {
+                "BUTTON 1"
+            };
+            fb.draw_bitmap_text_tinted(font, prompt, 92, 328, Some([70, 43, 21]));
+            return;
+        }
+        if dialog.kind() != Kind::Joystick {
+            return;
+        }
         let line = font.advance_y.max(1) as i32;
         for (index, response) in [JoystickResponse::Analogue, JoystickResponse::Digital]
             .into_iter()
@@ -174,6 +202,7 @@ impl FrontendUi {
             return;
         }
         let axes = [raw.roll, raw.pitch];
+        setup.position = axes;
         setup.minimum = Some(
             setup
                 .minimum
@@ -196,7 +225,11 @@ impl FrontendUi {
             && let (Some(center), Some(minimum), Some(maximum)) =
                 (setup.center.take(), setup.minimum, setup.maximum)
         {
-            if (0..2).all(|axis| minimum[axis] < center[axis] && center[axis] < maximum[axis]) {
+            // Idle jitter alone must never turn into full steering travel.
+            if (0..2).all(|axis| {
+                i32::from(center[axis]) - i32::from(minimum[axis]) >= 3277
+                    && i32::from(maximum[axis]) - i32::from(center[axis]) >= 3277
+            }) {
                 setup.pending = Some(JoystickCalibration {
                     minimum,
                     center,

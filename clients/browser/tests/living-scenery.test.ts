@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
-import { DataTexture, InstancedMesh, Matrix4, PerspectiveCamera, RedFormat, Scene, Vector3 } from 'three';
+import { DataTexture, InstancedMesh, Matrix4, PerspectiveCamera, RedFormat, Scene, ShaderMaterial, Vector3 } from 'three';
 import { ATMOSPHERE_PRESETS, initialQuality, FlightResolution, laptopScale, recordingScale } from '../src/tribute/atmosphere.ts';
 import { WindField } from '../src/tribute/wind.ts';
 import { terrainHeight, type TerrainPlanes, type WorldSprite } from '../src/original-world-data.ts';
@@ -547,7 +547,7 @@ test('automatic detail adds pixels on hardware and backs off only after sustaine
 });
 
 test('meadow sprays have independent coverage, empty borders and filtered colours', () => {
-  for (const [texture,layers] of [[grassBlades(),4],[fieldPlants(),8],[fieldPlants(true),6]] as const) {
+  for (const [texture,layers] of [[grassBlades(),4],[fieldPlants(),8],[fieldPlants(true),11]] as const) {
     const {data,width,height,depth}=texture.image;
     const stride=width*height*4;
     assert.equal(depth,layers);
@@ -907,6 +907,32 @@ test('repainting a mixed cell changes the four incident ground weights across bo
     field.update(p,water);
     assert.equal(cover(0),0);
   } finally {field.dispose();}
+});
+
+test('gardens on painted ground follow a doorway across the seam and disappear after demolition',()=>{
+  const planes=terrain(1), waterData=new Uint8Array(65536);
+  const material=new ShaderMaterial(), field=surfaceField();
+  const runoff=new LivingRunoff(realmGround(outdoorBank(21)));
+  const scenery=new LivingScenery(new WindField(),new SpellLights(),field,{runoff,waterData,material});
+  const eye=new Vector3(0,6,0);
+  const bed=scenery.group.getObjectByName('Understory') as import('three').Mesh<import('three').InstancedBufferGeometry>;
+  const garden=()=>{
+    scenery.invalidateTerrain();
+    scenery.begin(planes,eye,day,'laptop');
+    const g=bed.geometry,root=g.getAttribute('plant');
+    return Array.from({length:g.instanceCount},(_,i)=>[root.getX(i),root.getZ(i)] as const)
+      .filter(([x,z])=>x>0 && x<4 && z>0 && z<4);
+  };
+  try {
+    planes.types[255]=24;
+    planes.heights[255]=planes.heights[511]=32;
+    const plants=garden();
+    assert.ok(plants.length>0);
+    for(const [,z] of plants) assert.ok(Math.abs(z-2)>1,'keep the entrance clear');
+    planes.types[255]=1;
+    planes.heights[255]=planes.heights[511]=6;
+    assert.deepEqual(garden(),[]);
+  } finally {scenery.dispose(); runoff.dispose(); field.dispose(); material.dispose();}
 });
 
 test('outdoor scrub uses the painted turf and leaves hardpan and snow clear, even in a hollow',()=>{

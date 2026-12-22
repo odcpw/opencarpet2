@@ -1322,19 +1322,3 @@ impl CampaignSpellState {
 
 #[cfg(test)]
 mod scroll_progression_tests;
-
-impl CampaignSpellState {
-    pub(crate) fn unlock_debug_spell_tiers(&mut self) {
-        let local = &mut self.local_player;
-        for (family, holder) in local.enabled_spell_holders.iter().enumerate() {
-            if *holder != 0 {
-                local.spell_unlocked_levels[family] = 2;
-                local.record[502 + family] = 2;
-                self.spell_levels[family] = 2;
-            }
-        }
-        for player in &mut self.players {
-            if player.entity_index == local.entity_index { *player = local.clone(); }
-        }
-    }
-}

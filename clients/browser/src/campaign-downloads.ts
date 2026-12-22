@@ -7,7 +7,7 @@ export type DownloadPlan = { sizes: Record<string, number>; living: boolean; sav
 export type TransferProgress = { mission: number; loaded: number; total: number };
 export type MissionArt = { mission: number; files: [string, ArrayBuffer][] };
 
-export const wasmPath = '/play/campaign.wasm.gz?v=9';
+export const wasmPath = '/play/campaign.wasm.gz?v=12';
 const root = '/play/demo/';
 
 function missionFiles(number: number, living: boolean): string[] {

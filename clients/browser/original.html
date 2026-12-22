@@ -19,6 +19,10 @@
     body[data-renderer=geometry] #stage{width:100vw;height:100dvh;aspect-ratio:auto}
     #game-surface{position:absolute;inset:0}
     #native-menu{position:absolute;inset:50% auto auto 50%;transform:translate(-50%,-50%);width:min(100%,calc(100dvh * 4 / 3));height:auto;aspect-ratio:4/3;z-index:6}
+    #joystick-help:not([hidden]){position:absolute;z-index:7;bottom:8%;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:1em;max-width:92%;width:max-content;padding:.65em 1em;color:#fff0cc;background:#19120eee;border:1px solid #c49a5d;box-shadow:0 2px 10px #0009;line-height:1.4;font-size:clamp(12px,2dvh,16px);pointer-events:none}
+    #joystick-help strong{display:block;color:#f7ca79}
+    #joystick-help i{position:relative;flex:none;width:2.6em;height:2.6em;border:1px solid #b19260;border-radius:50%;background:linear-gradient(#97744366,#97744366) center/1px 100% no-repeat,linear-gradient(#97744366,#97744366) center/100% 1px no-repeat}
+    #joystick-help b{position:absolute;width:.6em;height:.6em;transform:translate(-50%,-50%);border-radius:50%;background:#ffdf9b}
     #storage-warning:not([hidden]){position:absolute;z-index:20;bottom:max(12px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);display:flex;gap:12px;align-items:center;width:max-content;max-width:90%;padding:10px 14px;color:#ffe9bb;background:#24180df7;border:1px solid #be9859;border-radius:5px;font:15px/1.35 Georgia,serif}
     #storage-retry{white-space:nowrap}
     #boot-overlay{position:absolute;inset:0;z-index:10;display:grid;place-items:center;background:radial-gradient(circle at 50% 40%,#1c160eeb,#090908f8);padding:24px}
@@ -35,6 +39,40 @@
       inset:50% auto auto 50%;transform:translate(-50%,-50%);width:min(100%,calc(100dvh * 4 / 3));height:auto;aspect-ratio:4/3
     }
     canvas{display:block;width:100%;height:100%;image-rendering:pixelated;outline:none;touch-action:none}
+    /* Keep the spellbook above both the two rows and the raised rank selector. */
+    #spell-guide{
+      --cut:polygon(0 .65em,.65em 0,calc(100% - .65em) 0,100% .65em,100% calc(100% - .65em),calc(100% - .65em) 100%,.65em 100%,0 calc(100% - .65em));
+      position:absolute;z-index:4;left:50%;transform:translateX(-50%);bottom:calc(min(22.5dvh,16.875vw) + .55em);
+      width:min(29em,96%);padding:.65em .85em .75em;pointer-events:none;user-select:none;clip-path:var(--cut);
+      font:clamp(13px,2.15dvh,19px)/1.24 Georgia,"Liberation Serif",serif;color:#fff2d3;text-shadow:0 1px 2px #000;
+      background:linear-gradient(145deg,#956737,#fff2bd 12%,#a17441 39%,#f8d48a 63%,#77502a 86%,#ffe6a4)
+    }
+    #spell-guide::before{content:"";position:absolute;inset:2px;z-index:-1;clip-path:var(--cut);
+      background:repeating-linear-gradient(45deg,#acc3d609 0 1px,transparent 1px 1em),
+        repeating-linear-gradient(-45deg,#acc3d609 0 1px,transparent 1px 1em),
+        linear-gradient(#253a49,#101c28 47%,#152331);
+      box-shadow:inset 0 0 0 2px #0a1117,inset 0 0 0 3px #ba935577,inset 0 0 14px 4px #050a10}
+    #spell-guide strong{display:flex;align-items:center;gap:.6em;justify-content:center;font-size:1.38em;
+      font-variant:small-caps;letter-spacing:.045em;color:#ffdf95}
+    #spell-guide strong::before,#spell-guide strong::after{content:"";flex:1;height:.32em;
+      background:linear-gradient(90deg,transparent,#f8cc78);clip-path:polygon(0 45%,94% 35%,97% 0,100% 50%,97% 100%,94% 65%,0 55%)}
+    #spell-guide strong::after{transform:scaleX(-1)}
+    #spell-guide p{margin:.08em 0 .52em;text-align:center;color:#f3e8ce;font-style:italic}
+    #spell-guide ol{list-style:none;margin:0;padding:0}
+    #spell-guide li{display:grid;grid-template-columns:2.35em 1fr auto;align-items:center;min-height:1.85em;
+      padding:.15em .45em .15em 0;border-block:1px solid transparent}
+    #spell-guide b{color:#f4c374;text-align:center}
+    #spell-guide small{color:#ebc38a;padding-left:.4em}
+    #spell-guide li[data-locked]{color:#bac6ce}
+    #spell-guide li[data-current]{background:linear-gradient(90deg,#ca8b374a,#d99c4530 50%,#cf8f3712);
+      border-color:#d6aa6088;color:#fff6d7}
+    #spell-guide li[data-current] b{color:#fff5b0;text-shadow:0 0 5px #ffa027}
+    body:not([data-game-menu=spells]) #spell-guide,body:has(#spell-guide:not([hidden])) #hint.controls{display:none}
+    @media(max-height:430px),(max-width:480px){
+      #spell-guide{font-size:12px;line-height:1.15;padding:.5em .65em}
+      #spell-guide li{min-height:1.55em}
+      #spell-guide p{margin:.08em 0 .3em}
+    }
     #spell-cursor{display:none;position:absolute;left:50%;top:88.5%;width:24px;height:28px;pointer-events:none;z-index:5;filter:drop-shadow(0 0 1px #000) drop-shadow(1px 2px 2px #000)}
     #spell-cursor::before{content:"";position:absolute;inset:-2px;background:#0a0b09;clip-path:polygon(0 0,100% 62%,57% 66%,72% 96%,50% 100%,35% 71%,0 100%)}
     #spell-cursor::after{content:"";position:relative;display:block;width:100%;height:100%;background:#fff1c4;clip-path:polygon(0 0,100% 62%,57% 66%,72% 96%,50% 100%,35% 71%,0 100%)}
@@ -241,9 +279,19 @@
     <div id="game-surface">
       <canvas id="original" tabindex="0" aria-label="Level 1 game view"></canvas>
       <span id="spell-cursor" aria-hidden="true" hidden></span>
+      <aside id="spell-guide" role="status" aria-live="polite" aria-atomic="true" hidden>
+        <strong></strong>
+        <p></p>
+        <ol>
+          <li><b>I</b><span></span><small></small></li>
+          <li><b>II</b><span></span><small></small></li>
+          <li><b>III</b><span></span><small></small></li>
+        </ol>
+      </aside>
     </div>
     <p id="flight-tip" hidden></p>
     <canvas id="native-menu" width="640" height="480" tabindex="0" aria-label="Magic Carpet II menu"></canvas>
+    <aside id="joystick-help" hidden><i aria-hidden="true"><b></b></i><div role="status"><strong></strong><span></span></div></aside>
     <div id="boot-overlay" role="status" aria-live="polite">
       <div class="boot-card">
         <div class="boot-eyebrow">OpenCarpet2</div>

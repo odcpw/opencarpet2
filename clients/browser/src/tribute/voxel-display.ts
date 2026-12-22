@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { VoxelTemporal } from './voxel-temporal';
+import { TemporalResolve } from './temporal-resolve';
 
 const vertexShader = `
   precision highp float;
@@ -98,7 +98,7 @@ export class VoxelDisplay {
   private readonly options = new URLSearchParams(location.search);
   private readonly aa = this.options.get('aa') ?? 'fxaa';
   private readonly hdr = this.options.get('hdr') !== '0';
-  private temporal?: VoxelTemporal;
+  private temporal?: TemporalResolve;
   private initialized = false;
   private scale = 1;
   private elapsed = 0;
@@ -116,7 +116,7 @@ export class VoxelDisplay {
       if(this.hdr && floatTarget) this.target.texture.type=THREE.HalfFloatType;
       if(this.aa==='msaa') this.target.samples=Math.min(2,renderer.capabilities.maxSamples);
       if((this.aa==='temporal'||this.aa==='upscale') && floatTarget){
-        this.temporal=new VoxelTemporal();
+        this.temporal=new TemporalResolve('voxel');
         this.target.depthTexture=new THREE.DepthTexture(1,1,THREE.UnsignedIntType);
       }
       const u=this.finish.uniforms;
@@ -141,7 +141,7 @@ export class VoxelDisplay {
   }
 
   prepareCamera(camera: THREE.PerspectiveCamera, viewport: {x:number;y:number;width:number;height:number}) {
-    this.temporal?.jitter(camera,viewport);
+    this.temporal?.prepareCamera(camera,viewport);
   }
 
   composite(renderer: THREE.WebGLRenderer, width: number, height: number,

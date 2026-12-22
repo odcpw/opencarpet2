@@ -1,11 +1,12 @@
-//! Title Settings edits wait in the dialog until Done publishes them.
+//! Title Settings edits wait in the dialog until Apply publishes them.
 
 use super::{FrontendAssets, FrontendSubscreen, FrontendUi, contains_point};
 use crate::gfx::{FrameBuf, pack_rgba};
 use crate::sim::Runtime;
 use sim_core::game_runtime::preferences::InputDevice;
 
-const DONE: (i32, i32, i32, i32) = (240, 378, 160, 30);
+const APPLY: (i32, i32, i32, i32) = (155, 378, 160, 30);
+const CANCEL: (i32, i32, i32, i32) = (325, 378, 160, 30);
 const FIRST_ROW_Y: i32 = 108;
 const ROW_HEIGHT: i32 = 36;
 
@@ -43,8 +44,12 @@ impl FrontendUi {
         assets: &FrontendAssets,
         runtime: &mut Runtime,
     ) {
-        if contains_point(DONE, x, y) {
+        if contains_point(APPLY, x, y) {
             self.confirm_settings(runtime);
+            return;
+        }
+        if contains_point(CANCEL, x, y) {
+            self.cancel_settings();
             return;
         }
         if !(155..=485).contains(&x) {
@@ -143,7 +148,16 @@ impl FrontendUi {
         if let Some((message, _)) = &self.notice {
             fb.draw_bitmap_text(&assets.startup_font, message, 165, 360);
         }
-        self.render_done_button(assets, fb, DONE.1, DONE.1..=DONE.1 + DONE.3 - 1);
+        for (rect, label) in [(APPLY, "APPLY"), (CANCEL, "CANCEL")] {
+            let (x, y, w, h) = rect;
+            let hover = contains_point(rect, self.mouse_x, self.mouse_y);
+            fb.fill_rect(x, y, w, h, if hover { 115 } else { 65 }, 48, 24, 235);
+            fb.draw_rect_outline(x, y, w, h, pack_rgba(235, 195, 105, 255));
+            let font = &assets.campaign_font;
+            let width = (label.len() * font.advance_x) as i32;
+            fb.draw_bitmap_text(font, label, x + (w - width) / 2, y + 8);
+        }
+        fb.blit_rgba(&assets.lang_cursor, self.mouse_x, self.mouse_y);
     }
 }
 

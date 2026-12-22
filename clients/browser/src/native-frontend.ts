@@ -1,11 +1,12 @@
 import { drawConnectionError } from './crash-overlay';
-import type { GamepadPoller } from './gamepad';
+import type { GamepadPoller, JoystickPreferences } from './gamepad';
 import type { SpeechSegment } from './original-speech';
 /** Browser transport for the desktop-owned 640x480 frontend compositor. */
 type PointerInput = { type: 'move' | 'down' | 'up'; x: number; y: number; button?: 1 | 3 };
-type FrontendEvent = PointerInput | { type: 'navigate'; dx: number; dy: number } | { type: 'click_cursor'; button: 1 | 3 } | { type: 'key'; code: number } | { type: 'text'; text: string } | { type: 'wheel'; dy: number };
+type FrontendEvent = PointerInput | ({type: 'joystick'} & ReturnType<GamepadPoller['sample']>) | { type: 'navigate'; dx: number; dy: number } | { type: 'click_cursor'; button: 1 | 3 } | { type: 'key'; code: number } | { type: 'text'; text: string } | { type: 'wheel'; dy: number };
 type MapPatch = { dx: number; dy: number; keyframe: boolean; rgba?: string };
 export interface NativeFrontendReply {
+  joystick?: JoystickPreferences & { setup: number };
   briefing?: SpeechSegment; soundVolume?: number; command?: number; music?: boolean; volume?: number;
   phase?: string; running?: boolean; paused?: boolean; abandon_open?: boolean;
   asset_revision?: number | null; level_id?: string | null;
@@ -45,6 +46,11 @@ export class NativeFrontend {
   private epoch = 0;
   private full = true;
   private idle = false;
+  private setup = 0;
+  private readonly hint = document.getElementById('joystick-help')!;
+  private readonly marker = this.hint.querySelector('b')!;
+  private readonly device = this.hint.querySelector('strong')!;
+  private readonly instructions = this.hint.querySelector('span')!;
   private quit = false;
   private lastTime = 0;
   private audioNext = 0;
@@ -102,8 +108,32 @@ export class NativeFrontend {
     if (this.events.at(-1)?.type === 'move') this.events[this.events.length-1] = value;
     else this.events.push(value);
   }
+  private joystick(pad: GamepadPoller): void {
+    const sample = pad.sample();
+    this.events.push({type: 'joystick', ...sample});
+    const calibrating = this.setup === 2;
+    const label = !sample.connected ? 'Connect a controller and press a button' :
+      pad.standard ? 'Gamepad · right stick to steer' : 'USB joystick · buttons 1 and 2 cast spells';
+    const help = !sample.connected ? 'Keep this tab in focus. Esc to go back.' :
+      calibrating ? `Circle the ${pad.standard ? 'right stick' : 'stick'} fully, let it centre, then press and release ${pad.standard ? 'A / ✕' : 'button 1'}.` :
+      '↑ ↓ to choose · Enter to confirm · Esc to cancel · F2 for settings';
+    if (this.device.textContent !== label) this.device.textContent = label;
+    if (this.instructions.textContent !== help) this.instructions.textContent = help;
+    this.marker.parentElement!.hidden = !sample.connected || calibrating;
+    this.marker.style.left = (50 + 42 * sample.roll / 32767) + '%';
+    this.marker.style.top = (50 + 42 * sample.pitch / 32767) + '%';
+    this.marker.style.background = sample.down ? '#9fe889' : '';
+    this.hint.hidden = false;
+    if (pad.pressed('b') || pad.pressed('start')) this.events.push({type: 'key', code: 41});
+    else if (!calibrating) {
+      const direction = pad.direction(true);
+      if (direction) this.events.push({type: 'key', code: sdlScancode(direction === 'up' || direction === 'left' ? 'ArrowUp' : 'ArrowDown')!});
+      if (pad.pressed('a')) this.events.push({type: 'key', code: 40});
+    }
+  }
   gamepad(pad: GamepadPoller): void {
     if (!this.active || this.quit) return;
+    if (this.setup) return this.joystick(pad);
     const [x, y] = pad.left;
     if (x || y) {
       this.pointer.x = Math.max(0, Math.min(639, this.pointer.x + x * 7));
@@ -134,6 +164,8 @@ export class NativeFrontend {
     this.canvas.focus({preventScroll: true}); void this.tick();
   }
   hide(): void {
+    this.setup = 0;
+    this.hint.hidden = true;
     this.epoch++; this.active = false; this.canvas.hidden = true; this.events = []; window.clearTimeout(this.timer);
     this.mapPixels = undefined;
     for (const node of this.audioNodes) { try { node.stop(); } catch {} }
@@ -156,8 +188,11 @@ export class NativeFrontend {
     for (let i=0; i<frames; i++) for (let ch=0; ch<2; ch++) buffer.getChannelData(ch)[i] = view.getInt16(i*4+ch*2, true)/32768;
     const node = context.createBufferSource(); node.buffer = buffer; node.connect(context.destination);
     this.audioNodes.add(node); node.onended = () => { this.audioNodes.delete(node); node.disconnect(); };
-    const start = Math.max(context.currentTime, this.audioNext);
-    if (start > context.currentTime + 1) { node.disconnect(); this.audioNodes.delete(node); this.audioNext = 0; return; }
+    // Menu PCM arrives one UI tick at a time. Leave two map ticks of lead
+    // at onset to keep the click continuous across a late frame.
+    const now = context.currentTime;
+    const start = this.audioNext > now ? this.audioNext : now + 2 / 60;
+    if (start > now + 1) { node.disconnect(); this.audioNodes.delete(node); this.audioNext = 0; return; }
     node.start(start); this.audioNext = start + buffer.duration;
   }
 
@@ -198,6 +233,8 @@ export class NativeFrontend {
       const reply = await this.send(elapsed, events, full);
       if (!this.active || epoch !== this.epoch) return;
       const image = reply.frontend;
+      this.setup = reply.joystick?.setup ?? 0;
+      if (!this.setup) this.hint.hidden = true;
       this.idle = image?.idle === true;
       mapFrame = image?.map !== undefined || !!image?.rgba;
       if (image?.rgba) {

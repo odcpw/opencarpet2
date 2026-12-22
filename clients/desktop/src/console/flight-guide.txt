@@ -1,14 +1,20 @@
 Flight
-W or Up speeds up. S or Down slows you down. A and D slide sideways. Steer with the mouse. Pull back to climb and push forward to dive, unless inverted. Backspace brakes and levels your carpet.
+W/Up speeds up, S/Down slows down. A/D slide sideways. Mouse steering is reversible. Pull back to climb and push to dive. Backspace brakes and levels you.
 
 Spells
-Hold Ctrl for the spell grid. Pick a spell with the left or right mouse button to equip that hand. Release Ctrl and click the same button to cast.
+Hold Ctrl for the spell grid. Click a spell with the left or right mouse button to equip that hand. Release Ctrl and click the same button to cast.
 
 Mana
-Spells use mana, which recharges over time. Defeated creatures and ruined buildings can leave mana spheres. Cast Possession to claim them. Cast Castle on open ground. Your balloon brings mana home so you can use stronger spells.
+Cast Possession on loose mana, even a rival's. Possession III breaks rival locks. Your balloons fetch spheres that stay your colour. Spell mana recharges over time.
 
-Enemies
-Keep moving to dodge arrows from archers and fireballs from dragons. Aim ahead of flying creatures. Rival wizards compete for mana and can attack your balloon and castle.
+Your castle
+Cast Castle on open ground. Living World shows castle level and active balloons. The blue bar shows your share of world mana. When it flashes, storage is full. Cast Castle again to make room.
+
+Relocating
+In the browser, press Shift+L once per level. Let the tower settle between presses. When it disappears, cast Castle on clear ground. Check the old site for loose mana.
+
+Rivals
+Dodge arrows from archers and fireballs from dragons. Aim below the castle flag. Lead balloons and hold Fireball II. They heal on pickup or return.
 
 Respawning
-After you die, wait a moment and press Space. Your castle brings you back. Without one, you restart the solo mission. In co-op, an allied castle can revive you. In PvP, dying without a castle banishes you.
+Press Space after death. Your castle or a co-op ally's castle can revive you. Without one, you restart in solo play or face banishment in PvP.

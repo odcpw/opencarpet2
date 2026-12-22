@@ -1019,12 +1019,6 @@ impl FrontendUi {
         assets.play_click_sfx(mixer);
     }
 
-    pub(crate) fn joystick_title_hit(&self, x: i32, y: i32, assets: &FrontendAssets) -> bool {
-        self.subscreen == FrontendSubscreen::None && assets.startup_buttons.iter().any(|button|
-            button.action == Some(MenuAction::Joystick)
-                && contains_point((button.x, button.y, button.width, button.height), x, y))
-    }
-
     pub(crate) fn toggle_help(&mut self, rt: &mut Runtime) {
         let mut preferences = rt.preferences();
         preferences.show_help = !preferences.show_help;
@@ -1306,7 +1300,8 @@ impl FrontendUi {
                             self.keyboard_error = None;
                             self.subscreen = FrontendSubscreen::Keyboard;
                         }
-                        Some(MenuAction::Settings | MenuAction::Joystick) => self.open_settings(rt),
+                        Some(MenuAction::Settings) => self.open_settings(rt),
+                        Some(MenuAction::Joystick) => self.open_source_joystick(rt),
                         Some(MenuAction::LoadGame) => self.slots.open(SlotAction::Load, rt.mode()),
                         Some(MenuAction::Multiplayer) => {
                             #[cfg(target_arch = "wasm32")]

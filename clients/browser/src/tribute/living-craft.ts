@@ -184,7 +184,7 @@ export function craftSurface(selector: number, width: number, height: number) {
   if (!kind || typeof document==='undefined') return;
   const sheet=document.createElement('canvas');
   sheet.width=width*4; sheet.height=height*4;
-  const c=sheet.getContext('2d');
+  const c=sheet.getContext('2d', { willReadFrequently: true });
   if (!c) return;
   c.scale(4,4);
   if (kind==='balloon') {

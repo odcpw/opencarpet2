@@ -494,6 +494,7 @@ impl CampaignSpellState {
             },
             acquisitions,
             free_spell_usage: false,
+            debug_free_casting: false,
             local_fireball_mana_cost_override: None,
             published_spell_prices: Default::default(),
             published_spell_powers: Default::default(),
@@ -730,6 +731,7 @@ impl CampaignSpellState {
             acquisitions,
 
             free_spell_usage: false,
+            debug_free_casting: false,
 
             local_fireball_mana_cost_override: None,
             published_spell_prices: Default::default(),

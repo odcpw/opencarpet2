@@ -18,7 +18,7 @@ export interface SkyPbrLayer {
   albedoRgba: Uint8Array;
 }
 export interface SpriteAlbedoAtlas {
-  image: HTMLCanvasElement;
+  image: HTMLCanvasElement | ImageBitmap;
   selectors: ReadonlyMap<number, ArtRect>;
 }
 export interface ArtPack {
@@ -361,11 +361,14 @@ export function packSpriteFrames(rows: SpriteFrame[], scale: number, source: Sou
   }
   return {sprites:pixels, spriteWidth:width, spriteHeight:height, selectors};
 }
+type FlightAtlas = V2File & { source: string; layout: string };
 type SpriteAlbedoRect = ArtRect & { selector: number; ordinal: number };
 
 /** Keep the four-times art for static frames and pack it into a single bounded GPU upload. */
-async function spriteAlbedoAtlas(bytes: Uint8Array, mapping: SpriteAlbedoRect[], world: SourceWorld,
-  maxTextureSize: number): Promise<SpriteAlbedoAtlas | undefined> {
+async function spriteAlbedoAtlas(layer: V2File, mapping: SpriteAlbedoRect[], world: SourceWorld,
+  maxTextureSize: number, tracker?: AssetProgressTracker, packed?: FlightAtlas): Promise<SpriteAlbedoAtlas | undefined> {
+  // Legacy packs fetch and verify their source layer even for a bank without static frames.
+  const original = packed ? undefined : await v2Bytes(layer, tracker);
   const source = new Map(world.tmaps.filter(row => !row.animated && row.frames.length === 1)
     .map(row => [row.selector, row]));
   const rows = mapping.filter(row => {
@@ -393,6 +396,26 @@ async function spriteAlbedoAtlas(bytes: Uint8Array, mapping: SpriteAlbedoRect[],
   }
   if (!height) return undefined;
 
+  // Reuse the same selector layout on both paths. A different device limit, bank,
+  // or source mapping must never silently point sprites at the wrong texels.
+  if (packed && packed.source === layer.sha256) {
+    const layout = rows.map(row => {
+      const rect = placements.get(row.selector)!;
+      return [row.selector, row.x, row.y, rect.width, rect.height, rect.x, rect.y];
+    });
+    if (packed.layout === await digest(new TextEncoder().encode(JSON.stringify(layout)))) {
+      try {
+        const bytes = await v2Bytes(packed, tracker);
+        const image = await createImageBitmap(new Blob([bytes as BlobPart], { type: 'image/png' }),
+          { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+        if (image.width === width && image.height === height) return { image, selectors: placements };
+        image.close();
+      } catch (error) {
+        console.warn('Building the sprite atlas from the original layer.', error);
+      }
+    }
+  }
+  const bytes = original ?? await v2Bytes(layer, tracker);
   const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: 'image/png' }),
     { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
   try {
@@ -420,7 +443,7 @@ export async function loadVisualPack(world: SourceWorld, blob: Uint8Array, maxTe
   if (pack.schema !== 'carpet-visual-pack/v2' || !pack.banks) throw new Error('Unsupported visual pack');
   const metaResponse = await fetch(visualBase + 'provenance.json', { signal: AbortSignal.timeout(15000) });
   if (!metaResponse.ok) throw new Error('Visual pack bank identification unavailable');
-  const meta = await metaResponse.json() as { terrain_source_sha256: Record<string, string>; sprite_atlas?: Record<string, SpriteAlbedoRect[]>; unbound_sky_study?: V2File };
+  const meta = await metaResponse.json() as { terrain_source_sha256: Record<string, string>; sprite_atlas?: Record<string, SpriteAlbedoRect[]>; flight_atlas?: Record<string, FlightAtlas>; unbound_sky_study?: V2File };
   const raw = blob.subarray(world.terrain.indices.offset, world.terrain.indices.offset+world.terrain.indices.length);
   const hash = await digest(raw), bank = Object.keys(meta.terrain_source_sha256 ?? {}).find(name => meta.terrain_source_sha256[name] === hash);
   const terrainBank = bank ? pack.banks.terrain?.[bank] : undefined;
@@ -504,8 +527,7 @@ export async function loadVisualPack(world: SourceWorld, blob: Uint8Array, maxTe
   if (options?.livingWorld && !options.sourceBillboards && spriteLayers?.albedo && Array.isArray(mapping)) {
     try {
       tracker?.setStage('Preparing HD billboard art…');
-      const bytes = await v2Bytes(spriteLayers.albedo, tracker);
-      spriteAlbedo = await spriteAlbedoAtlas(bytes, mapping, world, maxTextureSize);
+      spriteAlbedo = await spriteAlbedoAtlas(spriteLayers.albedo, mapping, world, maxTextureSize, tracker, meta.flight_atlas?.[tmapBank]);
     } catch (error) {
       console.warn('Using source billboards because the repainted sprite atlas could not load.', error);
     }

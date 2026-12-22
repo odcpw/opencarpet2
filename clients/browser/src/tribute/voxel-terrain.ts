@@ -28,29 +28,41 @@ export const PROJECTED_ROCK = 1, EXCAVATED_ROCK = 2;
 
 export interface VoxelChunkData { positions: number[]; normals: number[]; mapUvs: number[]; tileUvs: number[]; rock: number[]; indices: number[] }
 
+const EVEN = [0,2,3,0,3,1], ODD = [0,2,1,1,2,3];
+
 /** Native steep cells keep their source triangles and full texture projection. */
 function appendSourceCell(data: VoxelChunkData, cx: number, cz: number, x: number, z: number,
-  planes: TerrainPlanes, terrain: WorldAssetManifest['terrain'], rock: number): void {
+  planes: TerrainPlanes, terrain: WorldAssetManifest['terrain'], rock: number, smooth?: Float32Array): void {
   const at = (z & 255) * SIDE + (x & 255), tile = planes.types[at]!, group = terrain.uv_groups[(planes.angles[at]! >> 4) & 7]!;
   if (tile >= terrain.count) throw new Error(`Source terrain tile ${tile} unavailable`);
-  const corners = [[x,z],[x+1,z],[x,z+1],[x+1,z+1]].map(([px,pz]) => [
-    (px! - cx * CHUNK) * CELL, planes.heights[(pz! & 255) * SIDE + (px! & 255)]! * .5,
-    (pz! - cz * CHUNK) * CELL]);
-  const order = ((x + z) & 1) === 0 ? [0,2,3,0,3,1] : [0,2,1,1,2,3];
+  const order = ((x + z) & 1) === 0 ? EVEN : ODD;
+  const base = data.positions.length / 3;
   for (let i = 0; i < 6; i += 3) {
-    const a = corners[order[i]!]!, b = corners[order[i+1]!]!, c = corners[order[i+2]!]!;
-    const ab = b.map((v,j) => v - a[j]!), ac = c.map((v,j) => v - a[j]!);
-    let nx = ab[1]! * ac[2]! - ab[2]! * ac[1]!, ny = ab[2]! * ac[0]! - ab[0]! * ac[2]!, nz = ab[0]! * ac[1]! - ab[1]! * ac[0]!;
-    const inv = 1 / Math.hypot(nx,ny,nz); nx *= inv; ny *= inv; nz *= inv;
-    const base = data.positions.length / 3;
     for (let j = 0; j < 3; j++) {
       const k = order[i+j]!, tc = group[k]!;
-      data.positions.push(...corners[k]!); data.normals.push(nx,ny,nz); data.rock.push(rock);
+      const px = x + (k & 1), pz = z + (k >> 1);
+      const vertex = (pz & 255) * SIDE + (px & 255);
+      data.positions.push((px - cx*CHUNK)*CELL, planes.heights[vertex]! * .5, (pz - cz*CHUNK)*CELL);
+      if (smooth) {
+        const n = vertex*3;
+        data.normals.push(smooth[n]!, smooth[n+1]!, smooth[n+2]!);
+      }
+      data.rock.push(rock);
       data.mapUvs.push(((x & 255) + .5) / SIDE, ((z & 255) + .5) / SIDE);
       data.tileUvs.push(((tile % 16) * 32 + .5 + tc[0]! * 31) / 512,
         (Math.floor(tile / 16) * 32 + .5 + (1 - tc[1]!) * 31) / (Math.ceil(terrain.count / 16) * 32));
     }
-    data.indices.push(base,base+1,base+2);
+    // Smooth terrain already has exact lattice normals. Only the faceted
+    // meshes need the normal of each emitted triangle.
+    if (!smooth) {
+      const p = data.positions, n = (base+i)*3;
+      const ux=p[n+3]!-p[n]!, uy=p[n+4]!-p[n+1]!, uz=p[n+5]!-p[n+2]!;
+      const vx=p[n+6]!-p[n]!, vy=p[n+7]!-p[n+1]!, vz=p[n+8]!-p[n+2]!;
+      const nx=uy*vz-uz*vy, ny=uz*vx-ux*vz, nz=ux*vy-uy*vx;
+      const inv=1/Math.hypot(nx,ny,nz);
+      for (let j=0; j<3; j++) data.normals.push(nx*inv,ny*inv,nz*inv);
+    }
+    data.indices.push(base+i,base+i+1,base+i+2);
   }
 }
 
@@ -61,11 +73,11 @@ function steepCell(heights: Uint8Array, x: number, z: number): boolean {
 }
 
 export function sourceChunkData(cx: number, cz: number, planes: TerrainPlanes,
-  terrain: WorldAssetManifest['terrain'], patch: TerrainPatchBounds | null = null, rock = 0): VoxelChunkData {
+  terrain: WorldAssetManifest['terrain'], patch: TerrainPatchBounds | null = null, rock = 0, smooth?: Float32Array): VoxelChunkData {
   const result: VoxelChunkData = { positions: [], normals: [], mapUvs: [], tileUvs: [], rock: [], indices: [] };
   for (let dz = 0; dz < CHUNK; dz++) for (let dx = 0; dx < CHUNK; dx++) {
     const x = cx * CHUNK + dx, z = cz * CHUNK + dz;
-    if (!inTerrainPatch(x * CELL + 2, z * CELL + 2, patch)) appendSourceCell(result,cx,cz,x,z,planes,terrain,rock);
+    if (!inTerrainPatch(x * CELL + 2, z * CELL + 2, patch)) appendSourceCell(result,cx,cz,x,z,planes,terrain,rock,smooth);
   }
   return result;
 }

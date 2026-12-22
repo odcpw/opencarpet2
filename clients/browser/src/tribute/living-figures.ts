@@ -214,7 +214,7 @@ export function figureSurface(k:number,width:number,height:number,pixels:Uint8Ar
   const sheet=document.createElement('canvas');
   const scale=rider ? 2 : 4;
   sheet.width=width*scale;sheet.height=height*scale;
-  const c=sheet.getContext('2d');
+  const c=sheet.getContext('2d', { willReadFrequently: true });
   if(!c) return;
   c.scale(scale,scale);
   if(rider){ carpet(c,k,width,height,pixels); return sheet; }
@@ -270,7 +270,7 @@ export function ornamentSurface(k:number, width:number, height:number) {
   const sheet=document.createElement('canvas');
   sheet.width=width*4;
   sheet.height=height*4;
-  const c=sheet.getContext('2d');
+  const c=sheet.getContext('2d', { willReadFrequently: true });
   if (!c) return;
   c.scale(4,4);
   c.lineCap='round';

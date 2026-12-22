@@ -34,7 +34,8 @@ export class LocalFrontend {
     const command = core.status('mc_browser_frontend_frame', [at, out + size, BigInt(elapsed), out, pixels]);
     if (command < 0) throw new Error('Could not draw the campaign menu.');
     const sound = count > 0 && core.status('mc_browser_frontend_audio', [out + rgbaBytes, count]);
-    return { handle: core.view().getBigUint64(at, true), command,
+    const setup = core.status('mc_browser_frontend_joystick_setup', []);
+    return { handle: core.view().getBigUint64(at, true), command, setup,
       body: core.bytes(out, sound ? size : rgbaBytes).slice().buffer };
   }
 }

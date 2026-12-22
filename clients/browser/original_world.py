@@ -61,6 +61,12 @@ class OriginalWorld:
             'mc_native_campaign_world_entity_presentations_copy': [c.c_uint64, c.c_uint64, c.c_uint64, c.c_int16, c.c_void_p, c.c_uint32, c.c_uint32, c.c_void_p],
         }.items():
             fn = getattr(lib, name); fn.argtypes = args; fn.restype = c.c_int32
+        self.visuals = getattr(lib, 'mc_native_campaign_spell_visuals_copy_v1', None)
+        if self.visuals:
+            self.visuals.argtypes = [c.c_uint64, c.c_uint64, c.c_uint64, c.c_void_p,
+                                     c.c_uint32, c.c_uint32, c.c_void_p]
+            self.visuals.restype = c.c_int32
+            self.visual_rows = (c.c_uint16 * (4096 * 8))()
         self.rows = (EntityPresentation * 65536)()
         self.plane_bytes = bytearray(65536 * len(self.PLANE_NAMES))
         self.plane_buffers = [(c.c_uint8 * 65536).from_buffer(self.plane_bytes, i * 65536)
@@ -98,6 +104,16 @@ class OriginalWorld:
             self.epoch = epoch
             self.revision += 1
         return self.revision, self.terrain
+
+    def spell_visuals(self, generation, tick):
+        if not self.visuals:
+            return []
+        count = c.c_uint32()
+        self.native.check(self.visuals(self.native.handle, generation, tick, self.visual_rows,
+                                       4096, 16, c.byref(count)), 'campaign spell visuals')
+        if count.value > 4096:
+            raise RuntimeError('invalid spell visual count')
+        return self.visual_rows[:count.value * 8]
 
     def read_entities(self, generation, tick, yaw):
         native = self.native

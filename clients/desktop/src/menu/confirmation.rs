@@ -131,7 +131,7 @@ impl ConfirmationScroll {
                 repeat: false,
                 ..
             } => self.choice = Some(false),
-            Event::MouseDown { button: 1, x, y } if self.kind != Kind::JoystickCalibration => {
+            Event::MouseDown { button: 1, x, y } => {
                 let sprites = if self.kind != Kind::CampaignReset {
                     &assets.startup_sprites
                 } else {
@@ -141,6 +141,9 @@ impl ConfirmationScroll {
                     (recipe.ok, true, recipe.x + 15),
                     (recipe.cancel, false, recipe.x + 63),
                 ] {
+                    if confirm && self.kind == Kind::JoystickCalibration {
+                        continue;
+                    }
                     if let Some(sprite) = sprites.get(&selector) {
                         let by = recipe.y + recipe.height - sprite.height as i32;
                         if (bx..bx + sprite.width as i32).contains(x)
@@ -214,8 +217,11 @@ impl ConfirmationScroll {
                 );
             }
         }
-        if self.height >= recipe.height && self.kind != Kind::JoystickCalibration {
+        if self.height >= recipe.height {
             for (selector, bx) in [(recipe.ok, x + 15), (recipe.cancel, x + 63)] {
+                if selector == recipe.ok && self.kind == Kind::JoystickCalibration {
+                    continue;
+                }
                 if let Some(sprite) = sprites.get(&selector) {
                     let by = y + recipe.height - sprite.height as i32;
                     let hover = (bx..bx + sprite.width as i32).contains(&mouse.0)

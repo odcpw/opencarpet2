@@ -2,6 +2,216 @@
 //! Independent 3D cameras apply their own spatial culling after this query.
 use super::*;
 
+/// One render-only sample per active carrier. This separate stream also
+/// includes non-drawing terrain controllers. Never publish a hidden caster's
+/// position for an aura: the viewer resolves its owner against visible rows.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct McSpellVisualV1 {
+    pub entity: u16,
+    pub owner: u16,
+    pub family: u16,
+    pub phase: u16,
+    pub x: u16,
+    pub y: u16,
+    pub z: i16,
+    pub strength: u16,
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mc_native_campaign_spell_visuals_copy_v1(
+    handle: u64,
+    generation: u64,
+    tick: u64,
+    buffer: *mut McSpellVisualV1,
+    capacity: u32,
+    element_size: u32,
+    out_written: *mut u32,
+) -> i32 {
+    boundary(|| {
+        require_output(out_written, "out_written")?;
+        require_element_size::<McSpellVisualV1>(element_size, "spell visual")?;
+        with_campaign_session(handle, |session| {
+            let CampaignSessionKind::Campaign { reset, .. } = &session.kind else {
+                return Err(AbiError::new(
+                    MC_STATUS_INVALID_ARGUMENT,
+                    "campaign required",
+                ));
+            };
+            if generation != session.generation || tick != reset.campaign_tick() {
+                return Err(AbiError::new(
+                    MC_STATUS_GENERATION_MISMATCH,
+                    "stale spell visuals",
+                ));
+            }
+            let mut n = 0;
+            let mut emit = |sample: McSpellVisualV1| -> Result<(), AbiError> {
+                if n >= capacity {
+                    return Err(AbiError::new(
+                        MC_STATUS_BOUNDS,
+                        "spell visual buffer too small",
+                    ));
+                }
+                if buffer.is_null() {
+                    return Err(AbiError::new(
+                        MC_STATUS_NULL_POINTER,
+                        "missing spell visual buffer",
+                    ));
+                }
+                unsafe { buffer.add(n as usize).write_unaligned(sample) };
+                n += 1;
+                Ok(())
+            };
+            // These carriers live in typed lists instead of EntitySnapshot.
+            // Use the same live rows that the sprite presenter consumes.
+            let objects = reset.world_objects();
+            for (entity, owner, family, phase, pos) in objects
+                .fireball_projectiles()
+                .iter()
+                .filter(|p| p.active)
+                .map(|p| {
+                    (
+                        p.source_entity_index,
+                        p.owner_entity_index,
+                        0,
+                        1,
+                        p.position,
+                    )
+                })
+                .chain(
+                    objects
+                        .possession_projectiles()
+                        .iter()
+                        .filter(|p| p.active)
+                        .map(|p| {
+                            (
+                                p.source_entity_index,
+                                p.source_id_entity_index,
+                                1,
+                                1,
+                                p.position,
+                            )
+                        }),
+                )
+                .chain(
+                    objects
+                        .castle_projectiles()
+                        .iter()
+                        .filter(|p| p.active)
+                        .map(|p| {
+                            (
+                                p.source_entity_index,
+                                p.owner_entity_index,
+                                2,
+                                1,
+                                p.position,
+                            )
+                        }),
+                )
+                .chain(
+                    objects
+                        .possession_effects()
+                        .iter()
+                        .filter(|p| p.active)
+                        .map(|p| {
+                            (
+                                p.source_entity_index,
+                                p.source_id_entity_index,
+                                1,
+                                2,
+                                p.position,
+                            )
+                        }),
+                )
+            {
+                emit(McSpellVisualV1 {
+                    entity,
+                    owner,
+                    family,
+                    phase,
+                    x: pos.x,
+                    y: pos.y,
+                    z: pos.z,
+                    strength: 0,
+                })?;
+            }
+            for row in reset.entities().iter().filter(|row| row.active) {
+                let (phase, family) = match (row.class, row.model) {
+                    // Action 14 is one of many short-lived points on a
+                    // single ray. The original sprites already trace its path.
+                    (9, 9) if row.action == 14 => continue,
+                    (9, model) => (
+                        1,
+                        match model {
+                            0 => 0,
+                            1 | 17 => 1,
+                            10 => 2,
+                            9 | 12 => 7,
+                            3 => 9,
+                            8 => 13,
+                            7 => 14,
+                            23 => 15,
+                            5 => 16,
+                            2 => 17,
+                            4 => 18,
+                            24 => 19,
+                            22 => 20,
+                            26 => 21,
+                            29 => 23,
+                            25 => 24,
+                            30 => 25,
+                            _ => continue,
+                        },
+                    ),
+                    (10, model) => (
+                        2,
+                        match model {
+                            12 | 54 => 1,
+                            23 | 38 => 7,
+                            17 => 9,
+                            25 => 13,
+                            26 => 14,
+                            71 => 15,
+                            11 => 16,
+                            15 => 17,
+                            9 => 18,
+                            67 => 20,
+                            22 => 21,
+                            57 => 22,
+                            89 => 25,
+                            _ => continue,
+                        },
+                    ),
+                    (15, family @ 0..=25) if row.action == family * 3 && row.active_value > 0 => {
+                        (3, family)
+                    }
+                    _ => continue,
+                };
+                let mut sample = McSpellVisualV1 {
+                    entity: row.index,
+                    owner: row.source_id,
+                    family: family.into(),
+                    phase,
+                    x: row.position.x,
+                    y: row.position.y,
+                    z: row.position.z,
+                    strength: 0,
+                };
+                if phase == 3 {
+                    sample.owner = row.source_spell_parent_entity_index();
+                    sample.strength = row.active_value.cast_unsigned();
+                    sample.x = 0;
+                    sample.y = 0;
+                    sample.z = 0;
+                }
+                emit(sample)?;
+            }
+            write_output(out_written, n);
+            Ok(())
+        })
+    })
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn mc_native_campaign_world_entity_presentations_copy(
     handle: u64,

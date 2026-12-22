@@ -80,7 +80,8 @@ impl Mc2Simulation {
                     crate::spell_activation::spell_tier_profile(family, tier as u8)
                         .expect("validated physical family and tier")
                         .mana_regen;
-                required != 0 && castle_mana.is_none_or(|mana| mana < required)
+                !live.shared_spells.debug_free_casting
+                    && required != 0 && castle_mana.is_none_or(|mana| mana < required)
             }),
             mana_unavailable: match holder.as_ref() {
                 Some(holder) => self.spell_help_unavailable(holder, family).ok()?,

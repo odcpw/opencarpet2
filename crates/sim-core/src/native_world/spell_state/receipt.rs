@@ -125,6 +125,9 @@ impl CampaignSpellState {
         // newly reachable true state. No prior valid session could carry the
         // source option, so the tagged true branch is collision-free with the
         // old state space without needlessly invalidating existing baselines.
+        if self.debug_free_casting {
+            hasher.update(b"debug-free-casting-v1");
+        }
         if self.free_spell_usage {
             hasher.update(b"level2-free-spell-usage-v1");
             hasher.update([1]);
@@ -304,6 +307,9 @@ impl CampaignSpellState {
         hasher.update(self.beyond_sight_auxiliary.next_entity.to_le_bytes());
         hasher.update(self.beyond_sight_auxiliary.entity_index2.to_le_bytes());
         hasher.update([self.beyond_sight_auxiliary.effect_parameter]);
+        if self.debug_free_casting {
+            hasher.update(b"debug-free-casting-v1");
+        }
         if self.free_spell_usage {
             hasher.update(b"level2-free-spell-usage-v1");
             hasher.update([1]);

@@ -242,8 +242,82 @@ def sprite_material_layers(output, bank, painted, palette):
     return result, mapping
 
 
+def flight_atlas(output, bank, albedo, mapping, env):
+    """Precompute the default browser shelf layout. Keep the original for smaller GPUs."""
+    static = {r['index'] for r in env[1]['tmaps']['textures']
+              if not r.get('source_empty') and not r['animated'] and r['frame_count'] == 1}
+    rows = sorted((r for r in mapping if r['selector'] in static and r['ordinal'] == 0),
+                  key=lambda r: -r['height'])
+    if not rows:
+        return None
+    width = 4096
+    for divisor in (1, 2, 4):
+        x = y = shelf = 0
+        layout = []
+        for r in rows:
+            w, h = r['width']//divisor, r['height']//divisor
+            if x+w+2 > width:
+                x = 0
+                y += shelf
+                shelf = 0
+            if w+2 > width or y+h+2 > 5120:
+                break
+            layout.append([r['selector'], r['x'], r['y'], w, h, x+1, y+1])
+            x += w+2
+            shelf = max(shelf, h+2)
+        else:
+            break
+    else:
+        return None
+    image = Image.new('RGBA', (width, y+shelf))
+    with Image.open(output / 'tmap' / bank / 'albedo.png') as source:
+        for _, sx, sy, w, h, dx, dy in layout:
+            right, bottom = sx+w*divisor, sy+h*divisor
+            if min(sx, sy) < 0 or right > source.width or bottom > source.height:
+                raise ValueError('Invalid source sprite bounds')
+            tile = source.crop((sx, sy, right, bottom))
+            if divisor > 1:
+                # At a half-pixel tie Canvas selects the preceding texel, unlike Pillow.
+                start = (divisor-1)//2
+                tile = Image.fromarray(np.asarray(tile)[start::divisor, start::divisor])
+            # Canvas discards RGB under fully transparent pixels. The source mask is binary.
+            mask = tile.getchannel('A')
+            if any(mask.histogram()[1:255]):
+                return None
+            image.paste(tile, (dx, dy), mask)
+    file = put(output, f'tmap/{bank}/flight.png', png_bytes(image))
+    return dict(file, source=albedo['sha256'], layout=sha(json.dumps(layout, separators=(',', ':')).encode()))
+
+
+def add_flight_atlases(output, envs, manifest, meta):
+    # Only day and night use the painted static sprites. Caves use source billboards.
+    for bank in ('TMAPS0-0', 'TMAPS1-0'):
+        mapping = meta.get('sprite_atlas', {}).get(bank)
+        if not mapping:
+            continue
+        env = next((envs[t] for t, _, b in BANKS.values() if b == bank and t in envs), None)
+        if env is None:
+            raise ValueError(f'{bank}: missing installed environment cache')
+        layer = manifest['banks']['tmap'][bank]['albedo']
+        if sha(read(output, f'tmap/{bank}/albedo.png')) != layer['sha256']:
+            raise ValueError(f'{bank}: albedo hash mismatch')
+        meta.get('flight_atlas', {}).pop(bank, None)
+        atlas = flight_atlas(output, bank, layer, mapping, env)
+        if atlas:
+            meta.setdefault('flight_atlas', {})[bank] = atlas
+
+
 def build(cache, output, mode, chosen, sheets):
     envs = environments(cache)
+    if mode == 'flight':
+        # Upgrade an existing repainted pack without the original paint sheets.
+        manifest = json.loads((output / 'pack.json').read_text())
+        meta = json.loads((output / 'provenance.json').read_text())
+        add_flight_atlases(output, envs, manifest, meta)
+        if not meta.get('flight_atlas'):
+            raise ValueError('No compatible repainted sprite banks found')
+        (output / 'provenance.json').write_text(json.dumps(meta, indent=2)+'\n')
+        return
     missing = [BANKS[n][0] for n in chosen if BANKS[n][0] not in envs]
     if missing:
         raise ValueError('missing installed environment caches: ' + ', '.join(missing))
@@ -298,6 +372,8 @@ def build(cache, output, mode, chosen, sheets):
                 meta.setdefault('sprite_atlas', {})[tmap_bank] = mapping
             manifest['banks']['tmap'][tmap_bank] = sprite_desc
         print(f'{name}: terrain {len(scaled)} tiles', flush=True)
+    if mode == 'repainted':
+        add_flight_atlases(output, envs, manifest, meta)
     if mode != 'references':
         (output / 'pack.json').write_text(json.dumps(manifest, indent=2)+'\n')
         (output / 'provenance.json').write_text(json.dumps(meta, indent=2)+'\n')
@@ -334,7 +410,8 @@ def build_salt_meadow(output):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--mode', required=True, choices=['upscaled','references','repainted'])
+    parser.add_argument('--mode', required=True, choices=['upscaled','references','repainted','flight'],
+                        help='flight adds browser atlases to an existing repainted pack in --output')
     parser.add_argument('--bank', default='all', choices=[*BANKS, 'all'])
     parser.add_argument('--game', choices=['salt-meadow'])
     parser.add_argument('--cache', type=Path, default=ROOT/'private/installed/mc2')

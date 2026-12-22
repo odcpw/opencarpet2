@@ -42,9 +42,28 @@ fn axis(value: f64) -> i16 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn sticks(x: f64, y: f64, u: f64, v: f64, invert: bool) -> u32 {
-    let Some(s) = StickFlight::sample(stick(axis(x), axis(y)), stick(axis(u), axis(v)), invert)
-    else {
+pub extern "C" fn sticks(
+    x: f64,
+    y: f64,
+    u: f64,
+    v: f64,
+    invert: bool,
+    dead_zone: u8,
+    digital: bool,
+) -> u32 {
+    let steering = if digital {
+        let step = |value: f64| {
+            if value.abs() > 0.5 {
+                value.signum() as f32
+            } else {
+                0.0
+            }
+        };
+        (step(u), step(v))
+    } else {
+        flight::stick_with_dead_zone(axis(u), axis(v), dead_zone)
+    };
+    let Some(s) = StickFlight::sample(stick(axis(x), axis(y)), steering, invert) else {
         return 0;
     };
     u32::from_le_bytes([

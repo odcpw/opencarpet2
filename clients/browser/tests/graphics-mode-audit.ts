@@ -85,7 +85,8 @@ async function probe(page: Page, timing: boolean, cave: string | undefined, mode
                 return uniforms?.albedoTiles && !uniforms.reflectedPass?.value;
               })) repaintedWorld = scene;
               if (scene === repaintedWorld) audit.times.push(performance.now());
-            } else if (target) audit.mirrors++;
+            // Living World renders the main camera into a depth-textured target.
+            } else if (target && !target.depthTexture) audit.mirrors++;
             else audit.times.push(performance.now());
           } else if (camera.position.y > 0) {
             const p = camera.projectionMatrix.elements;
@@ -94,7 +95,7 @@ async function probe(page: Page, timing: boolean, cave: string | undefined, mode
         }
         const target = renderer.getRenderTarget();
         const perspective = (camera as PerspectiveCamera).isPerspectiveCamera;
-        if (cave && audit.caveStage && perspective && (!target || mode === 'repainted')) {
+        if (cave && audit.caveStage && perspective && (!target || target.depthTexture || mode === 'repainted')) {
           if (!lighting) scene.traverse(object => {
             const material = (object as Mesh).material as ShaderMaterial | undefined;
             if (material?.uniforms?.activeLights && material.uniforms?.lightingTime && material.uniforms.albedoTiles &&

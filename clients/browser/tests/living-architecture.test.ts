@@ -33,7 +33,12 @@ test('projecting trim follows mirrored and rotated panels at both world seams', 
     for (const [j,coord] of uv.entries()) p.heights[indices[j]!]=24*coord[1]!;
     arch.update(.03,eye,p);
     assert.equal(rubble!.count,0);
-    assert.equal(trim!.count,16);
+    assert.equal(trim!.count,16+5); // Original trim plus supported canopy and step.
+    const canopy=new Matrix4(),step=new Matrix4();
+    trim!.getMatrixAt(10,canopy);
+    trim!.getMatrixAt(12,step);
+    assert.ok(canopy.elements[13]!>step.elements[13]!);
+    assert.ok(Math.abs(canopy.determinant())>0 && Math.abs(step.determinant())>0);
     assert.ok(carvings!.count>50);
     const key=new Matrix4();
     carvings!.getMatrixAt(carvings!.count-1,key);

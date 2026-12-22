@@ -5,7 +5,7 @@ type FlightApi = {
   motion(x: number, y: number, sensitivity: number, low: boolean): number;
   axes(invert: boolean, low: boolean): number;
   observation(invert: boolean, low: boolean, vertical: boolean): number;
-  sticks(x: number, y: number, u: number, v: number, invert: boolean): number;
+  sticks(x: number, y: number, u: number, v: number, invert: boolean, deadZone: number, digital: boolean): number;
   triggers(left: number, right: number, previous: number): number;
 };
 
@@ -30,8 +30,8 @@ export class FlightInput {
       observation: [this.api.observation(invert, low, false) >>> 0, this.api.observation(invert, low, true) >>> 0] };
   }
 
-  sticks(axes: readonly number[], invert: boolean) {
-    const bits = this.api.sticks(axes[0] ?? 0, axes[1] ?? 0, axes[2] ?? 0, axes[3] ?? 0, invert);
+  sticks(axes: readonly number[], invert: boolean, deadZone = 15, digital = false) {
+    const bits = this.api.sticks(axes[0] ?? 0, axes[1] ?? 0, axes[2] ?? 0, axes[3] ?? 0, invert, deadZone, digital);
     if (!!bits !== this.stickActive) this.clear();
     this.stickActive = !!bits;
     return bits ? {roll: bits << 24 >> 24, pitch: bits << 16 >> 24,

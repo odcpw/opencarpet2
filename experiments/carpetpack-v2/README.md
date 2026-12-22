@@ -33,6 +33,14 @@ uses the `fire_night` sheets instead. Terrain and sky painted outputs include
 indexed, albedo, normal-height, and emissive layers. Sprite paintings preserve
 the source silhouette and are stored as indexed selector/ordinal records and
 true-color material atlases; their rectangles are in `provenance.json`.
+Repainted packs include browser-ready day and night sprite sheets in
+`tmap/<bank>/flight.png`. To upgrade an existing local repainted pack in place,
+run `python3 experiments/carpetpack-v2/build_carpetpack_v2.py --mode flight --output private/experiments/mc2-repainted.carpetpack`.
+Ship the new files with the updated `provenance.json` and retain the original
+layers. The browser checks the source hash, selector layout, file hash and
+dimensions before using each sheet. It can rebuild from the original layer
+for older packs and devices with smaller texture limits.
+
 The synthesized emissive layer is black, and the normal/height is derived
 from image luminance; both are starting points for artists, not authored PBR.
 

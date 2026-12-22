@@ -253,7 +253,9 @@ impl CampaignSpellState {
             profile.max_mana = cost;
             profile.mana = cost.checked_div(i32::from(profile.word_0x30)).unwrap_or(cost);
         }
-        if self.free_spell_usage {
+        if self.debug_free_casting && owner == self.local_player.entity_index {
+            profile.mana_regen = 0;
+        } else if self.free_spell_usage {
             profile.mana_regen = 0;
             profile.mana = 1;
         }
@@ -263,6 +265,9 @@ impl CampaignSpellState {
     pub(super) fn local_spell_price(&self, family: u8, tier: u8, owner: u16) -> Option<i32> {
         if owner != self.local_player.entity_index {
             return None;
+        }
+        if self.debug_free_casting {
+            return Some(0);
         }
         let kind = crate::campaign::mc2_spell_catalog::mc2_spell_kind_for_family(family)?;
         self.published_spell_prices.get(kind, tier).or_else(|| {

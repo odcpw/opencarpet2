@@ -46,7 +46,7 @@ export class LivingVisibility {
       const crown=mesh.name==='Broadleaf' || mesh.name==='Distant broadleaf';
       // Use the visible deformation for leaf cards and fitted tiles. Short
       // blades receive shadows but need no second pass of their own.
-      if (mesh.name==='Meadow' || mesh.name==='Scrub') return;
+      if (mesh.name==='Meadow' || mesh.name==='Scrub' || mesh.name==='Wildlife') return;
       let shadow=this.materials.get(surface);
       if(!shadow) {
         shadow=new THREE.ShaderMaterial({
@@ -65,7 +65,7 @@ export class LivingVisibility {
             varying vec3 leaf;
             uniform highp sampler2DArray plants;
             void main(){
-              if(texture(plants,leaf).a<.43) discard;
+              if(texture(plants,vec3(leaf.xy,floor(leaf.z+.5))).a<.43) discard;
               gl_FragColor=vec4(0.);
             }` : 'void main(){gl_FragColor=vec4(0.);}',
           colorWrite:false, side:THREE.DoubleSide,
@@ -134,6 +134,8 @@ export class LivingVisibility {
       rect.width/target.width,rect.height/target.height);
   }
 
+  refresh() { this.revision=-1; }
+
   invalidate() {
     this.target?.dispose();
     for(const m of this.materials.values()) m.dispose();
@@ -194,7 +196,13 @@ export const visibilityGlsl=`
   // of a wall and the overlap between leaves occlude a larger solid angle.
   vec3 visibility(vec2 uv, vec3 color) {
     if(occlusion==0.) return color;
-    float depth=textureLod(worldDepth,uv,0.).r;
+    // A scaled scene has several display samples per depth texel. Keep
+    // each horizon pair symmetric on that grid or the sloping seabed
+    // picks up alternating rows of false occlusion.
+    vec2 size=vec2(textureSize(worldDepth,0));
+    vec2 pixel=1./size;
+    vec2 center=(floor(uv*size)+.5)*pixel;
+    float depth=textureLod(worldDepth,center,0.).r;
     vec3 p=eyePoint(uv,depth);
     // The contact and sun shadow terms have both faded at this distance.
     if(depth>=.99999 || -p.z>=110.) {
@@ -204,15 +212,15 @@ export const visibilityGlsl=`
         return color;
       #endif
     }
-    vec2 pixel=1./vec2(textureSize(worldDepth,0));
+    vec3 base=eyePoint(center,depth);
     float radius=clamp(.26*depthRect.w/(-p.z*pixel.y),2.,15.);
     float blocked=0.;
     vec2 axis=vec2(.941,.338);
     for(int i=0;i<6;i++){
       float t=float(i)/5.;
-      vec2 d=axis*pixel*(1.45+radius*t*t);
+      vec2 d=round(axis*(1.45+radius*t*t))*pixel;
       float reach=.39+1.8*t;
-      float pair=horizon(uv+d,p,reach)+horizon(uv-d,p,reach);
+      float pair=horizon(center+d,base,reach)+horizon(center-d,base,reach);
       blocked+=clamp(pair-.112,0.,1.);
       axis=mat2(.362,.932,-.932,.362)*axis;
     }

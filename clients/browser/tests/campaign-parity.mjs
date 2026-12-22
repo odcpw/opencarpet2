@@ -85,7 +85,16 @@ try {
         const { identity: { definition_hash, ...identity }, ...rest } = decodeRenderPublication(bytes);
         return { identity, ...rest };
       };
-      assert.deepEqual(observation(packet), observation(Buffer.from(full[index].frames[tick], 'base64')), label);
+      const current = observation(packet);
+      assert.deepEqual(current, observation(Buffer.from(full[index].frames[tick], 'base64')), label);
+      if (!earned && tick === 0 && mission.level === 'level.magic_carpet_2.spider_cave') {
+        // Both runtimes share the win command. Check the actual spellbook as well as parity.
+        const learned = current.value.player_spells.filter(spell => spell.acquired);
+        assert.ok(learned.some(spell => spell.id === 'spell.castle' && spell.holder_actor),
+          'Win mission should carry Castle from Night Spire through to Spider Cave');
+        assert.ok(!learned.some(spell => spell.id === 'spell.meteor'),
+          'Win mission should not grant later pickups');
+      }
     }
     if (earned || number < demo.length) {
       if (!earned) core.exchange('mc_game_session_debug_command_json_v1', guard(), { operation: 'execute', line: 'win' }, 4096);
@@ -99,6 +108,16 @@ try {
       if (number < demo.length) menu('dismiss_results');
     }
     console.log('PASS', mission.level, Object.keys(mission.frames).length, 'observations against both native builds');
+  }
+  if (!earned) {
+    core.exchange('mc_game_session_debug_command_json_v1', guard(), { operation: 'execute', line: 'give all' }, 4096);
+    const packet = core.read('mc_game_runtime_render_observation_copy_v1', session(), 2 * 1024 * 1024);
+    const spells = decodeRenderPublication(packet).value.player_spells;
+    for (const spell of spells) {
+      assert.ok(spell.acquired && spell.unlocked_tier === 2, spell.id + ' should have all tiers');
+      assert.ok(!spell.menu_help.castle_blocked.some(Boolean), spell.id + ' still requires a Castle');
+    }
+    assert.equal(spells.find(s => s.id === 'spell.meteor')?.availability, 'ready');
   }
 } finally {
   await vite.close();

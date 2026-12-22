@@ -1,3 +1,4 @@
+import { SpellEffects } from './spell-effects';
 import { flightRenderer, releaseFlightScene } from '../flight-renderer';
 import { LivingWorms } from './living-worms';
 import { releaseFlightBuffers } from './living-recovery';
@@ -38,6 +39,7 @@ import {
   type QualityTier,
 } from './atmosphere';
 import { SPRITE_SHADOW_LAYER, VoxelSprites } from './voxel-sprites';
+import { TemporalResolve } from './temporal-resolve';
 import { VoxelDisplay } from './voxel-display';
 import { OriginalVoxels, type VoxelProjection } from '../original-voxels';
 import { createTributeSky } from './sky';
@@ -98,6 +100,12 @@ export class TributeWorldRenderer {
   private readonly camera = new THREE.PerspectiveCamera(60, 1, 0.25, 900);
   private readonly visibility?: LivingVisibility;
   private readonly air?: LivingAir;
+  private outdoor?: import('./original-webgpu.mjs').OutdoorRenderer;
+
+  static wantsWebGPU() {
+    const params = new URLSearchParams(location.search);
+    return params.get('gpu') === 'webgpu' && params.get('aa') !== 'temporal';
+  }
   private readonly scenery?: LivingScenery;
   private readonly bees?: LivingBees;
   private readonly worms?: LivingWorms;
@@ -141,6 +149,7 @@ export class TributeWorldRenderer {
     this.water.setStudyParameter(name, name === 'reflection' && !this.reflectionsEnabled ? 0 : value);
   }
 
+  private readonly magic?: SpellEffects;
   private readonly spellLights = new SpellLights();
   private readonly caveLighting?: CaveLightField;
   private readonly caveDetails?: CaveDetails;
@@ -204,13 +213,23 @@ export class TributeWorldRenderer {
     const assets = Promise.all([
       materials, localBlob ? new Uint8Array(localBlob) : fetchBytesTracked(`${apiBase}/world-assets/blob${query}`, AbortSignal.timeout(60000), tracker),
     ]);
-    const context = canvas.getContext('webgl2', { alpha: false, antialias: false, powerPreference: voxel ? 'default' : 'high-performance' });
+    const webgpu = !voxel && TributeWorldRenderer.wantsWebGPU();
+    const context = canvas.getContext('webgl2', { alpha: webgpu, antialias: false, powerPreference: voxel ? 'default' : 'high-performance' });
     const [{ manifest, prepared }, blob] = await assets;
     if (!context) throw new Error('Living World requires WebGL2');
     const size = context.getParameter(context.MAX_TEXTURE_SIZE);
     const art = !loadArt ? undefined : voxel ? await loadArt(manifest, blob, size) : { terrainPbr: flightTiles(manifest, blob) };
     tracker?.setStage('Preparing terrain and atmosphere…');
     const flight = new TributeWorldRenderer(canvas, context, manifest, blob, voxel, art, prepared);
+    if (webgpu && flight.biome !== 'cave' && context.getContextAttributes()?.alpha) {
+      try {
+        const { createOutdoor } = await import('./original-webgpu.mjs');
+        flight.outdoor = await createOutdoor(flight);
+      } catch (error) {
+        canvas.dataset.webgpu = 'fallback';
+        console.warn('Keeping WebGL for this mission.', error);
+      }
+    }
     if (preview && !voxel) flight.prepareRoomPrograms();
     if (loadArt && !voxel) {
       flight.loadDetail = async () => {
@@ -220,6 +239,7 @@ export class TributeWorldRenderer {
           flight.windowLights?.setMaterials(tiles);
           flight.dirty = true;
         });
+        if (flight.disposed && pack?.spriteAlbedo && 'close' in pack.spriteAlbedo.image) pack.spriteAlbedo.image.close();
         if (!flight.disposed && pack?.spriteAlbedo) {
           flight.sprites.setPaint(pack.spriteAlbedo);
           flight.dirty = true;
@@ -271,11 +291,17 @@ export class TributeWorldRenderer {
       anisotropy: Math.min(8, this.renderer.capabilities.getMaxAnisotropy()),
       caveLighting: this.caveLighting, spellLights: this.spellLights, windowLights: this.windowLights });
     if (this.mushrooms) this.terrain.material.uniforms.contacts!.value=this.mushrooms.colonies.texture;
-    if (!voxel && initial.biome==='day') {
+    if (!voxel && !initial.isCave) {
       const weather=this.sky.mesh.material.uniforms;
       for(const key of ['weather','cloudTravel','cloudDensity']) this.terrain.material.uniforms[key]=weather[key]!;
     }
     this.vfx = new TributeVfx(!voxel, voxel ? undefined : this.terrain.waterData);
+    if (this.terrain.architecture) this.terrain.architecture.onBreak =
+      (x,y,z,collapse)=>this.vfx.masonryBreak(x,y,z,collapse);
+    if (!voxel) {
+      this.magic=new SpellEffects(this.vfx);
+      this.scene.add(this.magic.mesh);
+    }
     if (voxel) this.flora = new TributeFlora(this.study.mist);
     if (!voxel && !initial.isCave) {
       this.scenery = new LivingScenery(this.wind, this.spellLights, this.terrain.erosion, this.terrain);
@@ -304,7 +330,7 @@ export class TributeWorldRenderer {
     }
     this.terrain.bindWorldLayers(this.water.shoreTexture, this.vfx.getScorchUniforms());
     this.scenery?.bindGroundHeat(this.terrain.material);
-    if (this.terrain.talus) this.scene.add(this.terrain.talus.mesh,this.terrain.talus.pendants);
+    if (this.terrain.talus) this.scene.add(this.terrain.talus.mesh,this.terrain.talus.pendants,this.terrain.talus.drops);
     if (this.terrain.architecture) this.scene.add(this.terrain.architecture.group);
     this.scene.add(this.sky.mesh, this.terrain.group, this.water.mesh, this.vfx.group);
     if (this.flora) this.scene.add(this.flora.group);
@@ -337,8 +363,10 @@ export class TributeWorldRenderer {
         ...this.visibility?.uniforms,
         ...this.air?.uniforms,
         worldBuffer: { value: null },
+        scenePyramid: { value: null },
         compositeWorld: { value: false },
         sceneGain: { value: 1 },
+        spellLens: { value: this.magic?.lens ?? new THREE.Vector4(0,0,0,0) },
         viewport: { value: new THREE.Vector2(1, 1) },
         mapOpen: { value: false },
         useTransfer: { value: false },
@@ -348,8 +376,14 @@ export class TributeWorldRenderer {
       fragmentShader: `precision highp float;
         uniform sampler2D palette, hud, hudTransfer; uniform vec2 viewport; uniform bool mapOpen, useTransfer;
         uniform sampler2D worldBuffer;
+        #ifdef TEMPORAL
+          uniform sampler2D scenePyramid;
+        #else
+          #define scenePyramid worldBuffer
+        #endif
         uniform bool compositeWorld;
         uniform float sceneGain;
+        uniform vec4 spellLens;
         in vec2 screenUv; out vec4 fragColor;
         #ifdef WORLD_DEPTH
           ${visibilityGlsl}
@@ -358,7 +392,7 @@ export class TributeWorldRenderer {
           ${caveAirGlsl}
         #endif
         vec3 radiance(float level) {
-          vec3 blur=max(vec3(0.),textureLod(worldBuffer,screenUv,level).rgb);
+          vec3 blur=max(vec3(0.),textureLod(scenePyramid,screenUv,level).rgb);
           float peak=max(blur.r,max(blur.g,blur.b));
           return blur*smoothstep(.51,1.12,peak);
         }
@@ -372,10 +406,25 @@ export class TributeWorldRenderer {
             float heat;
             sceneUv=throughAsh(screenUv,heat);
           #endif
+          #ifdef WORLD_DEPTH
+            if(spellLens.w>0.){
+              vec3 p=eyePoint(sceneUv,textureLod(worldDepth,sceneUv,0.).r);
+              vec3 d=p-spellLens.xyz;
+              float edge=length(d)-spellLens.w;
+              float wave=(1.-smoothstep(.0,1.25,abs(edge)))*clamp(edge*3.,-1.,1.);
+              sceneUv+=d.xy/max(1.,length(d))*.003*wave;
+            }
+          #endif
           vec3 scene = max(vec3(0.),textureLod(worldBuffer,sceneUv,0.).rgb);
-          // Reuse the resolved scene pyramid for broad diffusion and
+          #ifdef TEMPORAL
+            // Even rejected samples take a round trip through half-float
+            // history. Preserve native colour below that rounding error.
+            vec3 current=textureLod(scenePyramid,sceneUv,0.).rgb;
+            scene=mix(current,scene,smoothstep(vec3(.0005),vec3(.002),abs(scene-current)));
+          #endif
+          // Reuse the native scene pyramid for broad diffusion and
           // local contrast. The native instruments never enter this buffer.
-          vec3 small = textureLod(worldBuffer,sceneUv,1.32).rgb;
+          vec3 small = textureLod(scenePyramid,sceneUv,1.32).rgb;
           scene+=clamp(scene-small,vec3(-.13),vec3(.13))*.255;
           #ifdef WORLD_DEPTH
             scene=visibility(sceneUv,scene);
@@ -455,6 +504,7 @@ export class TributeWorldRenderer {
   }
 
   setPreset(preset: AtmospherePresetId): void {
+    this.temporal?.reset();
     this.presetId = preset;
     this.applyPalette();
     this.dirty = true;
@@ -483,6 +533,7 @@ export class TributeWorldRenderer {
   updateTerrain(planes: TerrainPlanes): void {
     this.planes = planes;
     this.terrain.updatePlanes(planes);
+    this.scenery?.invalidateTerrain();
     this.sprites.setTerrain(planes);
     this.volumes?.refreshTerrain();
     this.water.updateShore();
@@ -524,8 +575,11 @@ export class TributeWorldRenderer {
     if (!this.planes) throw new Error('Native terrain must be installed before its world frame');
     const now = performance.now();
     const sameEpoch = this.frame?.runtimeGeneration === frame.runtimeGeneration && this.frame.sessionGeneration === frame.sessionGeneration;
+    if (this.temporal && (!sameEpoch || !playing || mapOpen !== this.mapOpen || fov !== this.fov ||
+        viewportSize !== this.viewportSize || (this.frame && frame.tick < this.frame.tick))) this.temporal.reset();
     if (!sameEpoch) {
       this.vfx.reset();
+      this.magic?.reset();
       this.terrain.architecture?.reset();
       this.exposure.reset();
       this.terrain.clearScorch();
@@ -556,13 +610,21 @@ export class TributeWorldRenderer {
     this.playing = playing;
     this.viewportSize = Number.isFinite(viewportSize) ? Math.max(16, Math.min(40, Math.trunc(viewportSize))) : 40;
 
+    let paletteChanged = false;
     for (let i = 0; i < 256; i++) {
+      if (this.paletteBytes[i * 4] === frame.palette[i * 3] &&
+          this.paletteBytes[i * 4 + 1] === frame.palette[i * 3 + 1] &&
+          this.paletteBytes[i * 4 + 2] === frame.palette[i * 3 + 2] &&
+          this.paletteBytes[i * 4 + 3] === 255) continue;
+      paletteChanged = true;
       this.paletteBytes[i * 4] = frame.palette[i * 3]!;
       this.paletteBytes[i * 4 + 1] = frame.palette[i * 3 + 1]!;
       this.paletteBytes[i * 4 + 2] = frame.palette[i * 3 + 2]!;
       this.paletteBytes[i * 4 + 3] = 255;
     }
+    if (paletteChanged) this.palette.needsUpdate = true;
     if (plan) {
+      this.hud.needsUpdate = true;
       if (plan.rowCount > this.transferCapacity) {
         this.transferCapacity = Math.min(this.renderer.capabilities.maxTextureSize, 2 ** Math.ceil(Math.log2(plan.rowCount)));
         this.transferBytes = new Uint8Array(256 * this.transferCapacity);
@@ -578,24 +640,34 @@ export class TributeWorldRenderer {
         this.hudBytes[i * 2 + 1] = code >> 8;
       }
     } else {
+      // The instruments have their own textures. The indexed overlay is often
+      // empty, but a transition back to empty still needs to clear the GPU copy.
+      const chart = mapOpen && !this.flightHud;
+      let changed = false;
+      const bytes = this.hudBytes;
       for (let i = 0; i < 640 * 480; i++) {
-        this.hudBytes[i * 2] = hudIndices[i]!;
-        this.hudBytes[i * 2 + 1] = mapOpen && !this.flightHud && i % 640 < 386 ? 255 : coverage[i]!;
+        const index = hudIndices[i]!, alpha = chart && i % 640 < 386 ? 255 : coverage[i]!;
+        if (bytes[i * 2] === index && bytes[i * 2 + 1] === alpha) continue;
+        bytes[i * 2] = index;
+        bytes[i * 2 + 1] = alpha;
+        changed = true;
       }
+      if (changed) this.hud.needsUpdate = true;
     }
     this.hudMaterial.uniforms.useTransfer!.value = !!plan;
     this.hudMaterial.uniforms.mapOpen!.value = mapOpen;
-    this.palette.needsUpdate = this.hud.needsUpdate = true;
     this.dirty = true;
   }
 
   setPlaying(value: boolean): void {
+    this.temporal?.reset();
     this.playing = value;
     this.lastDraw = 0;
     if (!value) this.dirty = true;
   }
 
   private readonly exposure = new LivingExposure();
+  private temporal?: TemporalResolve;
   private worldTarget?: THREE.WebGLRenderTarget;
   private resolutionScale: 'auto' | number = 'auto';
 
@@ -658,7 +730,10 @@ export class TributeWorldRenderer {
     this.height = height;
     this.renderer.setSize(width, height, false);
     this.flightHud?.resize(width,height);
-    const worldScale = !this.voxelDisplay && this.quality === 'laptop' && this.resolutionScale === 'auto'
+    if (!this.voxelDisplay && !this.temporal && new URLSearchParams(location.search).get('aa') === 'temporal' &&
+        this.renderer.extensions.has('EXT_color_buffer_float')) this.temporal = new TemporalResolve('living');
+    this.temporal?.reset();
+    const worldScale = !this.temporal && !this.voxelDisplay && this.quality === 'laptop' && this.resolutionScale === 'auto'
       ? laptopScale(width, height, this.resolution.detail) : 1;
     // Resolve the complete scene before painting the HUD. Drawing directly
     // into a multisampled canvas can intermittently lose sky or terrain on
@@ -681,6 +756,16 @@ export class TributeWorldRenderer {
       }
       this.worldTarget.setSize(Math.max(1, Math.round(width * worldScale)), Math.max(1, Math.round(height * worldScale)));
     }
+    // The HUD binds the GL depth sampler even when it discards world pixels.
+    // After resize attach the new depth storage before the HUD can allocate
+    // it at its old size and leave the fallback framebuffer incomplete.
+    if (this.outdoor && this.worldTarget) this.renderer.initRenderTarget(this.worldTarget);
+    if (!!this.hudMaterial.defines.TEMPORAL !== !!this.temporal) {
+      if (this.temporal) this.hudMaterial.defines.TEMPORAL = 1;
+      else delete this.hudMaterial.defines.TEMPORAL;
+      this.hudMaterial.needsUpdate = true;
+    }
+    this.hudMaterial.uniforms.scenePyramid!.value = this.worldTarget?.texture ?? null;
     this.hudMaterial.uniforms.worldBuffer!.value = this.worldTarget?.texture ?? null;
     this.hudMaterial.uniforms.compositeWorld!.value = !!this.worldTarget;
     this.hudMaterial.uniforms.viewport!.value.set(width, height);
@@ -730,8 +815,12 @@ export class TributeWorldRenderer {
     this.programsPrepared = false;
     event.preventDefault(); // Let the browser restore this context in place.
     this.graphicsLost = true;
+    this.outdoor?.dispose();
+    this.outdoor = undefined;
     this.onGraphicsLoss?.(true);
     this.worldTarget?.dispose();
+    this.temporal?.dispose();
+    this.temporal = undefined;
     this.visibility?.invalidate();
     this.air?.dispose();
     this.water.invalidateReflection();
@@ -807,10 +896,11 @@ export class TributeWorldRenderer {
     this.drawGate.publish(this.frame, to.yaw, this.sprites.drawnSelectors, this.onTmapDraw);
     this.spellLights.update(this.frame.sprites, this.motion.previousSprites, t, this.camera.position, !!this.caveLighting,
       this.quality === 'ultra' ? MAX_SPELL_LIGHTS : 4, !this.voxelDisplay);
-    this.outdoorTrails?.update(this.camera.position, this.spellLights);
 
     const dtSec = force || !this.playing ? 0 : this.lastDraw ? Math.min(0.1, (now - this.lastDraw) / 1000) : 1 / 60;
     const timeSec = this.voxelDisplay ? (Number(this.frame.tick) + t) / 30 : now * 0.001;
+    this.magic?.update(this.frame,this.planes!,this.camera,t,dtSec,this.spellLights,this.quality==='ultra');
+    this.outdoorTrails?.update(this.camera.position, this.spellLights);
     const palette = this.currentPalette();
     if (this.terrain.light) this.hudMaterial.uniforms.sceneGain!.value = this.exposure.update(
       this.terrain.light.texture.image.data!,x/UNIT,y/UNIT,yaw,palette.sunDir,this.biome,dtSec);
@@ -827,56 +917,21 @@ export class TributeWorldRenderer {
     this.windowLights?.update(this.planes!, this.camera.position);
     this.terrain.update(dtSec, this.camera.position, palette, this.quality, timeSec);
     this.water.update(timeSec, this.camera.position, palette, this.quality);
-    this.bees?.setReflectionPass(true);
-    this.worms?.setReflectionPass(true);
-    this.scenery?.setReflectionPass(true);
-    this.sprites.setReflectionPass(true);
-    try {
-      this.water.updateReflection(this.renderer, this.scene, this.camera, timeSec);
-    } finally {
-      this.bees?.setReflectionPass(false);
-      this.worms?.setReflectionPass(false);
-      this.scenery?.setReflectionPass(false);
-      this.sprites.setReflectionPass(false);
+    const eligible = this.playing && !this.mapOpen && !this.recording && !this.temporal && !force &&
+      this.shadowsEnabled && this.viewportSize === 40 && this.programsPrepared;
+    const gpu = this.outdoor?.draw(eligible, () => this.drawLayers(now, force, timeSec, true));
+    const [renderWidth, renderHeight] = gpu ? [this.worldTarget!.width, this.worldTarget!.height]
+      : this.drawLayers(now, force, timeSec, false);
+    if (gpu) {
+      // Keep both the indexed instruments and the Living HUD on the input
+      // canvas. Only world pixels are transparent over the WebGPU surface.
+      this.renderer.setClearColor(0, 0);
+      this.renderer.clear(true, true, false);
+      this.renderer.setClearColor(0, 1);
+      this.hudMaterial.uniforms.compositeWorld!.value = false;
     }
-
-    this.visibility?.update(this.renderer,this.scene,this.camera,this.terrain.material.uniforms.sunDir!.value,
-      this.terrain.heightTexture.version+this.terrain.waterCells.version,this.scenery?.canopyKey ?? 0,
-      timeSec,this.shadowsEnabled,this.biome==='day');
-
-    const target = this.worldTarget ?? this.voxelDisplay?.begin(this.renderer, this.width, this.height, now - this.lastDraw, this.playing);
-    const renderWidth = target?.width ?? this.width, renderHeight = target?.height ?? this.height;
-    const worldRect = this.viewport(renderWidth,renderHeight);
-    if(this.worldTarget) this.visibility?.bind(this.worldTarget,this.camera,worldRect);
-    this.air?.update(this.renderer,this.camera,this.terrain.material.uniforms.sunDir!.value,
-      this.biome,worldRect.width,worldRect.height,this.quality==='ultra',timeSec);
-    if (this.worldTarget) {
-      this.renderer.setRenderTarget(this.worldTarget);
-      if (!this.programsPrepared) this.preparePrograms();
-    }
-    this.renderer.info.autoReset = false;
-    this.renderer.info.reset();
-    this.renderer.setViewport(0, 0, renderWidth, renderHeight);
-    this.renderer.setScissorTest(false);
-    this.renderer.clear(true, true, false);
-
-    this.renderer.setViewport(worldRect.x, worldRect.y, worldRect.width, worldRect.height);
-    this.renderer.setScissor(worldRect.x, worldRect.y, worldRect.width, worldRect.height);
-    this.renderer.setScissorTest(true);
-    this.voxelDisplay?.prepareCamera(this.camera, worldRect);
-    const roofs=this.terrain.architecture?.roofs;
-    roofs?.selectFlight(this.camera);
-    try {
-      this.renderer.render(this.scene, this.camera);
-    } finally {
-      roofs?.restoreBatch();
-    }
-
-    this.renderer.setScissorTest(false);
-    if (this.worldTarget) this.renderer.setRenderTarget(null);
-    this.renderer.setViewport(0, 0, this.width, this.height);
-    this.voxelDisplay?.composite(this.renderer, this.width, this.height, worldRect);
     this.renderer.render(this.hudScene, this.hudCamera);
+    if (gpu) this.hudMaterial.uniforms.compositeWorld!.value = true;
     if (force) return true;
 
     if (this.firstFlight && this.playing) {
@@ -904,7 +959,7 @@ export class TributeWorldRenderer {
         removals: this.lastVoxelState?.removed.length ?? 0, volumes: this.lastVoxelState?.volumes.length ?? 0,
         replacedEntities: [...(this.volumes?.replacedEntities ?? [])],
       } });
-      if (this.playing && !this.voxelDisplay && this.quality==='laptop' &&
+      if (this.playing && !this.temporal && !this.voxelDisplay && this.quality==='laptop' &&
           this.resolutionScale==='auto' && !this.recording && !document.hidden &&
           this.resolution.observe(fps,now-this.drawRateStart)) this.resize(true);
       this.onDrawRate?.(fps, simHz);
@@ -914,7 +969,72 @@ export class TributeWorldRenderer {
     return true;
   }
 
+  private drawLayers(now: number, force: boolean, timeSec: number, gpu: boolean) {
+    this.bees?.setReflectionPass(true);
+    this.worms?.setReflectionPass(true);
+    this.scenery?.setReflectionPass(true);
+    this.sprites.setReflectionPass(true);
+    try {
+      this.water.updateReflection(this.renderer, this.scene, this.camera, timeSec);
+    } finally {
+      this.bees?.setReflectionPass(false);
+      this.worms?.setReflectionPass(false);
+      this.scenery?.setReflectionPass(false);
+      this.sprites.setReflectionPass(false);
+    }
+
+    this.visibility?.update(this.renderer,this.scene,this.camera,this.terrain.material.uniforms.sunDir!.value,
+      this.terrain.heightTexture.version+this.terrain.waterCells.version,this.scenery?.canopyKey ?? 0,
+      timeSec,this.shadowsEnabled,this.biome==='day');
+
+    const target = this.worldTarget ?? this.voxelDisplay?.begin(this.renderer, this.width, this.height, now - this.lastDraw, this.playing);
+    const renderWidth = target?.width ?? this.width, renderHeight = target?.height ?? this.height;
+    const worldRect = this.viewport(renderWidth,renderHeight);
+    if(this.worldTarget) this.visibility?.bind(this.worldTarget,this.camera,worldRect);
+    this.air?.update(this.renderer,this.camera,this.terrain.material.uniforms.sunDir!.value,
+      this.biome,worldRect.width,worldRect.height,this.quality==='ultra',timeSec);
+    if (this.worldTarget && !gpu) {
+      this.renderer.setRenderTarget(this.worldTarget);
+      if (!this.programsPrepared) this.preparePrograms();
+    }
+    this.renderer.info.autoReset = false;
+    this.renderer.info.reset();
+    this.renderer.setViewport(0, 0, renderWidth, renderHeight);
+    this.renderer.setScissorTest(false);
+    if (!gpu) this.renderer.clear(true, true, false);
+
+    this.renderer.setViewport(worldRect.x, worldRect.y, worldRect.width, worldRect.height);
+    this.renderer.setScissor(worldRect.x, worldRect.y, worldRect.width, worldRect.height);
+    this.renderer.setScissorTest(true);
+    this.voxelDisplay?.prepareCamera(this.camera, worldRect);
+    const roofs=this.terrain.architecture?.roofs;
+    roofs?.selectFlight(this.camera);
+    try {
+      this.renderer.render(this.scene, this.camera);
+    } finally {
+      roofs?.restoreBatch();
+    }
+
+    this.renderer.setScissorTest(false);
+    if (this.temporal && this.worldTarget) {
+      let texture = this.worldTarget.texture;
+      if (this.playing && !force && !this.mapOpen) {
+        if (now - this.lastDraw > 150) this.temporal.reset();
+        this.temporal.prepareCamera(this.camera, worldRect, this.spellLights.uniforms.activeLights.value > 0);
+        texture = this.temporal.resolve(this.renderer, this.worldTarget, worldRect, renderWidth, renderHeight);
+      } else {
+        this.temporal.reset();
+      }
+      this.hudMaterial.uniforms.worldBuffer!.value = texture;
+    }
+    if (this.worldTarget) this.renderer.setRenderTarget(null);
+    this.renderer.setViewport(0, 0, this.width, this.height);
+    this.voxelDisplay?.composite(this.renderer, this.width, this.height, worldRect);
+    return [renderWidth, renderHeight] as const;
+  }
+
   dispose(): void {
+    this.outdoor?.dispose();
     const w = window as Window & { tributeStudy?: unknown };
     if (w.tributeStudy === this.studyControls) delete w.tributeStudy;
     this.disposed = true;
@@ -925,6 +1045,7 @@ export class TributeWorldRenderer {
     this.sprites.dispose();
     this.volumes?.dispose();
     this.voxelDisplay?.dispose();
+    this.temporal?.dispose();
     this.worldTarget?.dispose();
     this.flora?.dispose();
     this.air?.dispose();
@@ -939,6 +1060,7 @@ export class TributeWorldRenderer {
     this.palette.dispose();
     this.hud.dispose();
     this.transfer.dispose();
+    this.magic?.dispose();
     this.vfx.dispose();
     this.water.dispose();
     this.caveDetails?.dispose();

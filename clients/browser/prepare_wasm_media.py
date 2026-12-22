@@ -349,8 +349,8 @@ def prepare(root, score, lib, out):
     media = OriginalMedia(root / "frontend/media")
     music = OriginalMedia(score / "frontend/media")
     out.mkdir(parents=True, exist_ok=True)
-    soundtrack(root, score, music, out)
     speech = SpeechCache(root / "frontend/speech")
+    soundtrack(root, score, music, out)
     objective_clips(speech, out)
     with tempfile.TemporaryDirectory(dir=out.parent) as temp:
         for name in ("intro", "cut1"):

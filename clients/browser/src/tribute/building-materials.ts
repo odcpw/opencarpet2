@@ -1,20 +1,17 @@
 import { DataArrayTexture, LinearFilter, LinearMipmapLinearFilter } from 'three';
 import type { BiomeId } from './atmosphere';
 
-// Measurements in the source bank's 32 × 32 panels, from the top left.
+// Living World uses the source bank's 32 × 32 panel coordinates from the top left.
 // The panel UVs carry the orientation, including mirrored street fronts.
 export type Opening = readonly [center: number, top: number, width: number, bottom: number, door?: boolean];
-const day: Opening[][] = [
-  [[9.5,8,5,13],[9.5,20,5,25],[23,19,12,32,true]],
-  [[15.5,7,11,13],[16.5,17,21,32,true]],
-  [[21.5,8,11,13],[9.5,20,11,26],[24,22,11,27]],
-  [], [[8.5,18,11,23]],
-];
-const night: Opening[][] = [
-  [day[0]![0]!,day[0]![1]!,[23,20,11,32,true]],
-  day[1]!,
-  [[22,4.5,9,8.5],[9,16,11,22.5],[24,18,11,22.5]],
-  [], [[5.5,20,7,24]],
+// A street front and its folded right return read as a single arcade.
+// Use the same spacing, spring line and sill for the paint and stonework.
+const lancet = (center: number): Opening => [center,17.5,9,24.5];
+const street: Opening[][] = [
+  [[9.5,7,6,12],[9.5,18.5,6,24.5],[23,19,12,32,true]],
+  [[16,6.5,10,12],[16,17,21,32,true]],
+  [[16,5.5,8,11.5],lancet(8),lancet(24)],
+  [], [lancet(8)],
 ];
 const cave: Opening[][] = [
   [[17.5,7,4,10.5],[22,17,5,20.5],[8.5,21,8,30,true]],
@@ -24,9 +21,13 @@ const cave: Opening[][] = [
 ];
 const blank: Opening[] = [];
 export function openings(biome: BiomeId, tile: number): readonly Opening[] {
-  return (biome === 'day' ? day : biome === 'cave' ? cave : night)[tile-23] ?? blank;
+  return (biome === 'cave' ? cave : street)[tile-23] ?? blank;
 }
 
+// Impacts advance the shuttered wall (26) through the three native
+// material states. Derive wear from the published tile even on save reload.
+export const wallDamage = (tile:number) => tile>=10 && tile<=12 ? tile-9 : 0;
+const LAYERS = 9;
 const WIDTH = 256, HEIGHT = 512, AREA = WIDTH * HEIGHT;
 const fract = (x: number) => x-Math.floor(x);
 const clamp = (x: number) => Math.min(1,Math.max(0,x));
@@ -56,11 +57,12 @@ export function buildingPixels(biome: BiomeId) {
   // (32 + 5 layer offsets) * 7.9 across and 32 * 9.8 down, rounded out.
   const noise = new Float64Array(Math.ceil(32*9.8)*WEATHER_STRIDE + Math.ceil((32+5*49)*7.9) + 1);
   for (let i=0; i<noise.length; i++) noise[i] = grain(i);
-  const paint = new Uint8Array(6*AREA*4);
+  const paint = new Uint8Array(LAYERS*AREA*4);
   const relief = new Uint8Array(paint.length);
   const height = new Float32Array(AREA);
   const warm = biome !== 'day';
-  for (let layer=0; layer<6; layer++) {
+  for (let layer=0; layer<LAYERS; layer++) {
+    const damage = Math.max(0,layer-5);
     const windows = openings(biome,layer+22);
     for (let j=0; j<HEIGHT; j++) for (let i=0; i<WIDTH; i++) {
       const u=(i+.5)*32/WIDTH, v=(j+.5)*32/HEIGHT;
@@ -90,7 +92,7 @@ export function buildingPixels(biome: BiomeId) {
         color = biome==='cave' ? 0x506569 : foot>.7 ? 0xb49068 : 0xffdfa6;
         tone = .95+.092*grit+(ashlar-.5)*(.095+.22*foot)-.36*cut-.30*foot;
         lift = -.28*cut+.033*grit+.06*ashlar;
-        const px=u+layer*49;
+        const px=u+(damage ? 4 : layer)*49;
         const stain=weather(noise,px*.24,v*.52)*.41+weather(noise,px*1.03,v*2.28)*.27
           +weather(noise,px*4.7,v*4.2)*.19+weather(noise,px*7.9,v*9.8)*.13;
         const drip=weather(noise,px*2.84+stain,.39*v);
@@ -114,6 +116,19 @@ export function buildingPixels(biome: BiomeId) {
           lift = border>.49 ? .34 : .13;
           tone = .86+grit*.09;
           glaze = .83;
+        }
+        // A pair of eight-point glazed rosettes flanks the upper light.
+        // Bake into the normal and pigment maps so they filter away at range.
+        if (layer===3 && biome!=='cave' && v>6 && v<11) {
+          const x=Math.abs(Math.abs(u-16)-10.5), y=Math.abs(v-8.5)*2;
+          const star=Math.min(Math.max(x,y), (x+y)*Math.SQRT1_2);
+          if (star<2.45) {
+            const brass=star>2.12 || star<.56 || Math.abs(star-1.31)<.13;
+            color=brass ? 0xf8bb68 : (x>y)!==(x+y>1.8) ? 0x258d89 : 0x255470;
+            tone=.87+.11*grit;
+            lift=brass ? .32 : .14;
+            glaze=.81;
+          }
         }
         for (let k=0; k<windows.length; k++) {
           const w=windows[k]!, cx=w[0], top=w[1], width=w[2], bottom=w[3], door=w[4];
@@ -169,6 +184,34 @@ export function buildingPixels(biome: BiomeId) {
           }
         }
       }
+      if (damage) {
+        // Anchor cracks to the same brick courses at every stage. Erode the
+        // lime first, then the mortar, exposing charred laths under the arch.
+        const warp = weather(noise,u*.61,v*.91)-.5;
+        const x=u-16+.93*warp+.16*grit, y=v-19+.71*warp;
+        const radius=Math.hypot(x,1.42*y);
+        const angle=Math.atan2(y*1.42,x);
+        const crack=Math.abs(Math.sin(angle*3.5+warp*.52+radius*.12))*radius;
+        const scar=damage*4.1-radius+3.24*warp+.42*grit;
+        const split=clamp((.16+.12*damage-crack)*6)*clamp(scar+6);
+        if (scar>0) {
+          const row=Math.floor(v*.51);
+          const seam=Math.min(fract(v*.51),fract(u*.18+.5*(row&1)));
+          const joint=clamp(1-12*seam);
+          color=biome==='cave'?0x7a7974:grain(row*47+Math.floor(u*.18+.5*(row&1)))>.4 ? 0xad6846 : 0xc79268;
+          tone=(.94+.18*grit-.5*joint)*(.58+.42*clamp(scar*3));
+          lift=-.14-.24*joint+.08*warp;
+          if (scar>3.2 && Math.abs(x)<6.5 && Math.abs(y-2)<4) {
+            const beam=Math.abs(x+y*.78)<.65 || Math.abs(y-3)<.42;
+            color=beam?0x77432b:0x37201a;
+            tone=.76+.26*grit+.14*Math.sin(u*29+v*23);
+            lift=beam?-.24:-.66;
+          }
+          glaze=0;
+        }
+        tone*= (1-.78*split)*(1-.32*clamp((scar+2)*.29));
+        lift-=.28*split;
+      }
       height[pixel] = lift;
       paint[at] = Math.min(255,(color>>16)*tone);
       paint[at+1] = Math.min(255,((color>>8)&255)*tone);
@@ -191,7 +234,7 @@ export function buildingPixels(biome: BiomeId) {
 export function buildingMaterials(biome: BiomeId, prepared?: ReturnType<typeof buildingPixels>) {
   const { paint, relief } = prepared ?? buildingPixels(biome);
   function array(bytes: Uint8Array) {
-    const texture = new DataArrayTexture(bytes,WIDTH,HEIGHT,6);
+    const texture = new DataArrayTexture(bytes,WIDTH,HEIGHT,LAYERS);
     texture.minFilter = LinearMipmapLinearFilter;
     texture.magFilter = LinearFilter;
     texture.generateMipmaps = texture.needsUpdate = true;

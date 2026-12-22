@@ -73,10 +73,14 @@ class DesktopFrontend:
         if type(elapsed) is not int or not 0 <= elapsed <= 250000 or not isinstance(events, list) or len(events) > 96:
             raise ValueError('invalid menu frame')
         for event in events:
-            if not isinstance(event, dict) or event.get('type') not in ('move', 'down', 'up', 'key', 'text', 'wheel', 'navigate', 'click_cursor'):
+            if not isinstance(event, dict) or event.get('type') not in ('move', 'down', 'up', 'key', 'text', 'wheel', 'navigate', 'click_cursor', 'joystick'):
                 raise ValueError('invalid menu event')
             if event['type'] in ('move', 'down', 'up') and not all(type(event.get(k)) is int and 0 <= event[k] < limit for k, limit in [('x', WIDTH), ('y', HEIGHT)]):
                 raise ValueError('menu pointer outside view')
+            if event['type'] == 'joystick' and (
+                    not all(type(event.get(k)) is int and -32768 <= event[k] <= 32767 for k in ('roll', 'pitch'))
+                    or not all(type(event.get(k)) is bool for k in ('down', 'connected'))):
+                raise ValueError('invalid joystick sample')
             if event['type'] == 'navigate' and (event.get('dx'), event.get('dy')) not in ((-1, 0), (1, 0), (0, -1), (0, 1)):
                 raise ValueError('invalid menu direction')
             if event['type'] == 'click_cursor' and event.get('button') not in (1, 3):

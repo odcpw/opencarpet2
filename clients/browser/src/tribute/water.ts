@@ -1,10 +1,12 @@
 import { flowingLavaGlsl, lavaSkin, lavaVertex } from './lava-surface';
 import { swellGeometry, swellVertex } from './living-swell';
+import { cloudShadow } from './cloud-volume';
+import { slipstreamGlsl } from './wind';
 import { BreakerFoam, breakerContactGlsl } from './living-breaker';
 import { seaSurface } from './sea-surface';
 import { shoreLightGlsl } from './shore-light';
 import * as THREE from 'three';
-import { SHORE_DISTANCE_STEPS_PER_TILE, shoreDistances } from './shore-distance';
+import { SHORE_DISTANCE_STEPS_PER_TILE, shoreUpdater } from './shore-distance';
 import { tributeStudyParameters, type TributeStudyParameter } from './source-material';
 import type { TributeTerrain } from './terrain';
 import type { BiomePalette, QualityTier } from './atmosphere';
@@ -139,7 +141,14 @@ export function createTributeWater(
   const breakers = living && !initial.isCave ? new BreakerFoam() : undefined;
   const uniforms = {
     ...breakers?.uniforms,
+    weather: terrain.material.uniforms.weather ?? {value:null},
+    cloudTravel: terrain.material.uniforms.cloudTravel ?? {value:new THREE.Vector2()},
+    cloudDensity: terrain.material.uniforms.cloudDensity ?? {value:0},
     // Shared with WindField on the CPU. The shader receives the integrated phases.
+    pulseCount: { value: 0 },
+    pulses: { value: Array.from({length:3},()=>new THREE.Vector4()) },
+    carpet: { value: new THREE.Vector4(0,0,0,0) },
+    slip: { value: new THREE.Vector4(1,0,0,0) },
     ...wind,
     shore: { value: shoreTexture },
     landscape: terrain.material.uniforms.landscape!,
@@ -182,6 +191,10 @@ export function createTributeWater(
       #ifdef OCEAN_SWELL
         ${swellVertex}
         ${breakerContactGlsl}
+        ${slipstreamGlsl}
+        ${cloudShadow}
+        uniform vec3 sunDir;
+        varying float cloudShade;
       #elif defined(CAVE_LIGHTING) && defined(LIVING_WORLD)
         ${lavaVertex}
       #endif
@@ -193,7 +206,10 @@ export function createTributeWater(
         vec4 world = modelMatrix * vec4(position, 1.0);
         #ifdef OCEAN_SWELL
           displaceSea(world.xyz,length(position.xz));
-          churn=surfaceContact(world.xz);
+          cloudShade=bankShadow(sunDir,world.xz);
+          vec3 wake=downwash(world.xyz);
+          world.y+=.077*wake.z-.038*dot(wake.xy,wake.xy);
+          churn=max(surfaceContact(world.xz),wake.z);
         #elif defined(CAVE_LIGHTING) && defined(LIVING_WORLD)
           displaceLava(world.xyz,length(position.xz));
         #endif
@@ -216,7 +232,7 @@ export function createTributeWater(
     fragmentShader: `
       #ifdef OCEAN_SWELL
         varying vec3 waveShape;
-        varying float churn;
+        varying float churn,cloudShade;
         uniform mat4 reflectionMatrix;
       #endif
       uniform float time, fogDensity, isCave, fireNight, day, highQuality, reflectionStrength, mistStrength, shaftStrength;
@@ -405,6 +421,8 @@ export function createTributeWater(
           reflectance+=.15*day*roll*(1.-reflectance);
           #ifdef OCEAN_SWELL
             // Backlit crests transmit more green than the troughs.
+            base*=1.-cloudShade*mix(.081,.21,day);
+            spec*=1.-cloudShade*mix(.27,.67,day);
             float compression=smoothstep(.018,.115,waveShape.z);
             float forwardScatter=pow(max(0.,dot(-v,sunDir)),4.);
             base+=vec3(.043,.233,.157)*compression*(.32+1.2*forwardScatter)*day;
@@ -415,6 +433,9 @@ export function createTributeWater(
           // Shallows transmit the moving light pattern. A grazing pass
           // instead picks up the dark outline of the actual reflected coast.
           float sunPool = day*shallows*bankLight.r*(1.-grazing2)*(1.-smoothstep(.08,.48,footprint));
+          #ifdef OCEAN_SWELL
+            sunPool*=1.-.71*cloudShade;
+          #endif
           if (sunPool>.01) {
             vec2 bed=waterPosition.xz+n.xz*2.;
             if (depth<2.8 && dist<120.) {
@@ -422,21 +443,30 @@ export function createTributeWater(
               // optical depth grows offshore, leaving the actual mask,
               // water height and collision geometry untouched.
               vec3 ray=refract(-v,n,.7502);
-              float path=(.14+.93*depth)/max(.49,-ray.y);
+              float path=(.14+.93*max(0.,depth))/max(.49,-ray.y);
               bed=waterPosition.xz+ray.xz*path;
               vec4 gravel=textureGrad(landscape,vec3(bed*.25+.125,3.),cellDx,cellDy);
               float facing=dot(gravel.rg-.5,sunDir.xz);
               vec3 sandBed=mix(vec3(.625,.551,.382),vec3(.389,.427,.407),gravel.a);
               sandBed*=.28+1.56*gravel.b+.44*facing;
-              vec3 through=exp(-vec3(1.53,.77,.52)*path);
+              // Fine sediment gathers in lee pockets, tinting and diffusing
+              // transmitted light while exposed pebble beds stay clear.
+              float silt=smoothstep(.29,.83,gravel.a+.46*sheltered);
+              vec3 through=exp(-(vec3(1.53,.77,.52)+silt*vec3(.11,.29,.53))*path);
+              sandBed+=vec3(.076,.058,.029)*silt*(1.-through);
               float visible=(1.-smoothstep(1.25,2.8,depth))*(1.-smoothstep(52.,120.,dist));
               base=mix(base,sandBed,through*visible*.79);
               bed=mix(waterPosition.xz+n.xz*2.,bed,visible);
             }
             float pools=causticLace(bed,4.*cellDx,4.*cellDy,time);
-            base+=vec3(.20,.39,.29)*sunPool*pools;
+            float focus=1.-smoothstep(.36,2.4,depth);
+            base+=mix(vec3(.20,.39,.29),vec3(.44,.56,.32),focus)*sunPool*pools;
           }
           base *= 1.-.49*sheltered;
+          // An elongated moon path along the viewing azimuth, modulated
+          // by the same moving facets as the daytime glitter.
+          float stripe=max(0.,dot(reflDir.xz,sunDir.xz)+reflDir.y*sunDir.y*.34);
+          spec+=.29*(1.-day)*(1.-fireNight)*pow(min(1.,stripe),17.)*(.39+.84*roll);
           spec *= 1.-.81*sheltered;
           reflectance += .31*sheltered*(1.-reflectance);
           float scatter = (.28+.72*chop.b)*(.18+.82*swell.b);
@@ -457,7 +487,7 @@ export function createTributeWater(
           vec2 washUv=waterPosition.xz*.125+chop.rg*.09-vec2(.022,.035)*time;
           vec4 bubbles=textureGrad(erosion,washUv,cellDx*.5,cellDy*.5);
           float lace=1.-smoothstep(.013,.174,abs(bubbles.r-.31));
-          float reach=.36+.23*sin(1.49*time+7.*swell.b)+.22*(chop.b-.5);
+          float reach=.60-.47*swash(waterPosition.xz,time)+.22*(chop.b-.5);
           float wash=1.-smoothstep(.04,.34,abs(depth-reach+.16*(bubbles.b-.5)));
           float filaments=smoothstep(.41,.74,bubbles.a+.21*(capillary.b-.5));
           foam+=backwash*(.29+.86*froth)*(.14+.39*lace+.33*crest)
@@ -553,11 +583,12 @@ export function createTributeWater(
     occluder.renderOrder=-2;
     mesh.add(occluder);
   }
+  const updateDistances = shoreUpdater(width, height, shoreBytes);
   let maskVersion = -1;
   const updateShore = () => {
     if (maskVersion === waterMask.version) return;
     const mask = waterMask.image.data as Uint8Array;
-    shoreDistances(mask, width, height, shoreBytes);
+    updateDistances(mask);
     shoreTexture.needsUpdate = true;
     mesh.visible = mask.some(tile => tile !== 0);
     maskVersion = waterMask.version;

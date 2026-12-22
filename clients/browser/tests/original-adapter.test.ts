@@ -87,6 +87,9 @@ test('controller edges, neutral transitions and held pitch use native sampling',
   assert.equal(pad.sample(false,false).roll,16);
   assert.deepEqual(pad.sticks([0,-1,0,1],false),{roll:0,pitch:-127,throttle:127,strafe:0});
   assert.equal(pad.sticks([0,-1,0,1],true)?.pitch,127);
+  assert.equal(pad.sticks([0,0,.22,0],false,25),undefined);
+  assert.equal(pad.sticks([0,0,.49,0],false,15,true),undefined);
+  assert.equal(pad.sticks([0,0,.51,0],false,15,true)?.roll,127);
   assert.equal(pad.sticks([],false),undefined);
   assert.equal(pad.sample(false,false).roll,0);
 });

@@ -7,16 +7,25 @@ export const padButton = {
 } as const;
 type Button = keyof typeof padButton;
 
-function radial(x: number, y: number): [number, number] {
+export type JoystickPreferences = {
+  input_device?: string;
+  joystick_response?: 'analogue' | 'digital';
+  joystick_dead_zone?: number;
+  joystick_calibration?: { minimum: number[]; center: number[]; maximum: number[] };
+};
+
+function radial(x: number, y: number, dead = .15): [number, number] {
   const radius = Math.hypot(x, y);
-  if (radius <= .15) return [0, 0];
-  const factor = Math.min(1, (radius - .15) / .85) / radius;
+  if (radius <= dead) return [0, 0];
+  const factor = Math.min(1, (radius - dead) / (1 - dead)) / radius;
   return [x * factor, y * factor];
 }
 
 export class GamepadPoller {
   private pad: Gamepad | null = null;
   private buttons = 0;
+  private blocked = 0;
+  private rawFlight = false;
   private edges = 0;
   private releases = 0;
   private chord = false;
@@ -26,26 +35,82 @@ export class GamepadPoller {
   rightAim: [number, number] = [0, 0];
   consolePressed = false;
 
-  get axes(): readonly number[] { return this.pad?.axes ?? []; }
+  private profile: JoystickPreferences = {};
+  private stick: [number, number] = [0, 0];
+  axes: readonly number[] = [];
 
-  poll(flight?: FlightInput): void {
-    const standard = typeof navigator.getGamepads === 'function' ? Array.from(navigator.getGamepads()) : [];
-    this.pad = document.hasFocus() ? standard.find(pad => pad?.connected && pad.mapping === 'standard') ?? null : null;
-    let buttons = this.pad?.buttons.slice(0, 16).reduce((mask, button, index) =>
-      ((index === padButton.lt || index === padButton.rt) ? button.value > .2 : button.pressed) ? mask | (1 << index) : mask, 0) ?? 0;
-    const trigger = flight?.triggers(this.pad?.buttons[padButton.lt]?.value ?? 0, this.pad?.buttons[padButton.rt]?.value ?? 0);
+  configure(prefs: JoystickPreferences): void {
+    this.profile = prefs.input_device === 'joystick' ? prefs : {};
+  }
+
+  get deadZone(): number { return this.profile.joystick_dead_zone ?? 15; }
+  get digital(): boolean { return this.profile.joystick_response === 'digital'; }
+  get standard(): boolean { return this.pad?.mapping === 'standard' && this.pad.axes.length >= 4; }
+
+  // The calibration scroll needs the unfiltered steering stick, even while
+  // the previous profile still has a mouse or a different centre selected.
+  sample() {
+    return { connected: this.connected(), roll: this.stick[0], pitch: this.stick[1], down: this.held('a') };
+  }
+
+  private axis(index: 0 | 1): number {
+    if (!this.pad) return 0;
+    const v = this.stick[index], c = this.profile.joystick_calibration;
+    if (!c) return v / 32767;
+    const delta = v - c.center[index]!;
+    const range = delta < 0 ? c.center[index]! - c.minimum[index]! : c.maximum[index]! - c.center[index]!;
+    return Math.max(-1, Math.min(1, delta / range));
+  }
+
+  private activePad(): Gamepad | null {
+    if (!document.hasFocus() || typeof navigator.getGamepads !== 'function') return null;
+    try {
+      const pads = Array.from(navigator.getGamepads()).filter((pad): pad is Gamepad =>
+        !!pad?.connected && pad.axes.length >= 2 && pad.buttons.length > 0);
+      return pads.find(p => p.index === this.pad?.index) ?? pads.find(p => p.mapping === 'standard') ?? pads[0] ?? null;
+    } catch {
+      // A host may deny Gamepad access. Keyboard and mouse must still work.
+      return null;
+    }
+  }
+
+  poll(flight?: FlightInput, inFlight = false): void {
+    const previous = this.pad;
+    this.pad = this.activePad();
+    const pad = this.pad, axes = pad?.axes ?? [];
+    const offset = this.standard ? 2 : 0;
+    this.stick = [Math.round((axes[offset] ?? 0) * 32767), Math.round((axes[offset + 1] ?? 0) * 32767)];
+    const u = this.axis(0), v = this.axis(1);
+    this.axes = this.standard ? [axes[0]!, axes[1]!, u, v] : [0, 0, u, v];
+    this.left = this.standard ? radial(axes[0]!, axes[1]!) : radial(u, v, this.deadZone / 100);
+    const [x, y] = radial(u, v, this.deadZone / 100);
+    this.rightAim = [x, y];
+    const curve = (value: number) => value * Math.abs(value) ** .4;
+    this.right = [curve(x), curve(y)];
+
+    // A two-axis USB joystick has no standard trigger layout. The first
+    // two buttons select/back in menus and cast left/right in flight.
+    const rawFlight = !!pad && !this.standard && inFlight;
+    const held = pad?.buttons.slice(0, 16).reduce((mask, button, index) => {
+      const trigger = index === padButton.lt || index === padButton.rt;
+      return button.pressed || (trigger && button.value > .2) ? mask | (1 << index) : mask;
+    }, 0) ?? 0;
+    // The press that reveals a pad to Firefox must not also accept/cancel
+    // the scroll. Likewise, a held menu button must not fire on takeoff.
+    if (pad && (!previous || previous.index !== pad.index || previous.id !== pad.id)) this.blocked = held;
+    if (rawFlight !== this.rawFlight) this.blocked |= held & 3;
+    this.rawFlight = rawFlight;
+    this.blocked &= held;
+    let buttons = held & ~this.blocked;
+    if (rawFlight) buttons &= ~3;
+    const value = (i: number) => (this.blocked & (1 << i)) ? 0 : pad?.buttons[i]?.value ?? 0;
+    const trigger = flight?.triggers(value(rawFlight ? 0 : padButton.lt), value(rawFlight ? 1 : padButton.rt));
     const triggerMask = 3 << padButton.lt;
     if (trigger) buttons = (buttons & ~triggerMask) | (trigger.held << padButton.lt);
     this.edges = buttons & ~this.buttons;
     if (trigger) this.edges = (this.edges & ~triggerMask) | (trigger.pressed << padButton.lt);
     this.releases = this.buttons & ~buttons;
     this.buttons = buttons;
-    const axes = this.pad?.axes ?? [];
-    this.left = radial(axes[0] ?? 0, axes[1] ?? 0);
-    const [x, y] = radial(axes[2] ?? 0, axes[3] ?? 0);
-    this.rightAim = [x, y];
-    const curve = (value: number) => value * Math.abs(value) ** .4;
-    this.right = [curve(x), curve(y)];
     const chord = this.held('l3') && this.held('r3');
     this.consolePressed = chord && !this.chord;
     this.chord = chord;

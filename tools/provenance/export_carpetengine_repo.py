@@ -39,7 +39,7 @@ CarpetEngine is the Rust engine behind [OpenCarpet2](https://github.com/odcpw/op
 Build your own worlds with terrain you can reshape in flight. The SDL2 desktop
 player and the browser player share one deterministic simulation.
 
-[Developer preview](https://github.com/odcpw/carpetengine/releases/tag/v0.1.12) ·
+[Developer preview](https://github.com/odcpw/carpetengine/releases/tag/v0.1.13) ·
 [Build your first world](#start-flying) ·
 [Play OpenCarpet2](https://opencarpet2.fly/play/)
 

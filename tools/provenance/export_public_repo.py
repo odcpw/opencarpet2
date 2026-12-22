@@ -18,7 +18,7 @@ MANIFEST = PROVENANCE / "public-asset-manifest.json"
 # A new lab, site or workflow must be deliberately selected before it can ship.
 ROOT_FILES = {Path(name) for name in (
     ".cargo/config.toml", ".gitattributes", ".gitignore", "Cargo.toml", "Cargo.lock",
-    "rust-toolchain.toml", "README.md", "ENGINE.md", "LICENSE-MIT", "LICENSE-APACHE",
+    "rust-toolchain.toml", "README.md", "CHANGELOG.md", "ENGINE.md", "LICENSE-MIT", "LICENSE-APACHE",
     "NOTICE.md", "play", "experiments/README.md",
 )}
 PUBLIC_TREES = tuple(map(Path, (

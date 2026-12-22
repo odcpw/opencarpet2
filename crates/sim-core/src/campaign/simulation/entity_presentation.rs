@@ -554,21 +554,7 @@ impl SpriteCandidateSources<'_> {
         );
         // NewAdd0A0C's Possession mailbox effect deliberately has hide bit 1;
         // it is not a visible explosion, even while its ownership pulse lives.
-        for castle in self.arena.objects.live_castles().filter(|castle| {
-            castle.active && castle.control_flags & (ENTITY_DRAW_DISABLED_BIT | 0x21) == 0
-        }) {
-            candidates.push((
-                castle.source_entity_index,
-                castle.source_id_entity_index,
-                castle.source_particle_parameter,
-                castle.shift_yaw,
-                castle.position,
-                castle.control_flags,
-            ));
-        }
-        // Spheres retain their particle from the actual model-39 callback.
-        // Castle balloons still resolve their current raw player relation
-        // through TransformPlayerColorIndex's offline permutation here.
+        // Castle pennants and balloons share the owner's texture ordering.
         let source_owner_color = |relation: u16| -> Result<Option<u16>> {
             self.players
                 .iter()
@@ -583,6 +569,25 @@ impl SpriteCandidateSources<'_> {
                 })
                 .transpose()
         };
+        for castle in self.arena.objects.live_castles().filter(|castle| {
+            castle.active && castle.control_flags & (ENTITY_DRAW_DISABLED_BIT | 0x21) == 0
+        }) {
+            // Keep the simulation's root parameter intact. Only the standard
+            // pennant has a team bank. Preserve any other live animation.
+            let mut parameter = castle.source_particle_parameter;
+            if parameter == crate::spells::castle::source::CASTLE_ROOT_RENDER_INDEX {
+                parameter += source_owner_color(castle.source_id_entity_index)?.unwrap_or(0);
+            }
+            candidates.push((
+                castle.source_entity_index,
+                castle.source_id_entity_index,
+                parameter,
+                castle.shift_yaw,
+                castle.position,
+                castle.control_flags,
+            ));
+        }
+        // Spheres retain their particle from the actual model-39 callback.
         for sphere in self.arena.objects.spheres().iter().filter(|sphere| {
             sphere.active
                 && !sphere.pending_delete

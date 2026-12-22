@@ -2067,7 +2067,7 @@ impl Mc2RuntimePackageResolver {
                 }
             },
             |session| {
-                (if final_reward {
+                let mut carry = if final_reward {
                     session.backend().final_victory_spell_carry()
                 } else if reward_enabled {
                     session.backend().transition_spell_carry()
@@ -2087,8 +2087,22 @@ impl Mc2RuntimePackageResolver {
                         }
                         Ok(carry)
                     })
-                })
-                    .map(|carry| (carry, session.backend().process_context(source_player_names_visible)))
+                }?;
+                // A debug win can skip the triggers that spawn pickups. Read the
+                // departing mission's placements, without awarding XP or tiers.
+                if session.backend().campaign.simulation().debug_cheats.forced_win
+                    && let Some(level) = session.definition().level_definition()
+                {
+                    for entity in level.entities() {
+                        if let crate::level_definition::LevelEntityKind::SpellPickup(spell) = entity.kind()
+                            && !carry.acquired.contains(&spell)
+                        {
+                            carry.acquired.push(spell);
+                        }
+                    }
+                    carry.acquired.sort_by_key(|spell| mc2_spell_family(*spell));
+                }
+                Ok((carry, session.backend().process_context(source_player_names_visible)))
             },
             campaign_return,
             if reward_enabled || ordinary { crate::game_runtime::CompletionDisposition::Results }

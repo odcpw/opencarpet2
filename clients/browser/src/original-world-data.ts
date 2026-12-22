@@ -8,6 +8,8 @@ export interface WorldSprite {
   controlFlags: number; depthAdjustment: number;
 }
 export interface WorldFrame {
+  spellVisuals?: readonly number[];
+  spellViewer?: number;
   runtimeGeneration: bigint; sessionGeneration: bigint; tick: bigint; sequence: bigint;
   terrainRevision: bigint; palette: Uint8Array; sprites: WorldSprite[]; staticPalette: boolean;
 }

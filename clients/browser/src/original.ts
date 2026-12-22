@@ -14,6 +14,7 @@ import { decodeOriginalFrame, ORIGINAL_HEIGHT, ORIGINAL_WIDTH, OriginalSceneHist
   sourceMenuKeys, sourceMapKey, sourceKeyChoices, sourceAudioShortcut, sourceDisplayShortcut, sourceViewportShortcut, mapGestureAdmitted, MapMouseChord,
   type OriginalFrame, type IndexedBlendTables } from './original-adapter';
 import { OriginalHud, type OriginalHudState, type SorcererWorldLabel, type SpellMenu } from './original-hud';
+import { SpellGuide } from './spell-guide';
 import { decodeRenderPublication } from './render-publication';
 import { decodeWorldFrame, decodeTerrain, splitWorldPublication, projectWorldLabelAnchor, type WorldFrame } from './original-world-data';
 import { AssetProgressTracker, loadVisualPack, type AssetProgressSnapshot } from './original-art-pack';
@@ -204,6 +205,7 @@ const updateBootProgress = (title: string, snap: AssetProgressSnapshot): void =>
 };
 const hideBootLoading = (): void => { meter?.hide(); bootOverlay.hidden = true; };
 const spellCursor = element('spell-cursor');
+const spellGuide = new SpellGuide(element('spell-guide'));
 const curtain = element('curtain'), message = element('message');
 const saveLoading = element('save-loading');
 const playButton = element<HTMLButtonElement>('play'), pauseButton = element<HTMLButtonElement>('pause');
@@ -298,6 +300,8 @@ const emptyScene = new Uint8Array(64000), hudCoverage = new Uint8Array(640 * 480
 let tables: IndexedBlendTables | undefined;
 let hud: OriginalHud;
 let spellMenu: SpellMenu | null = null;
+let spellFocus: 'grid' | 'left' | 'right' | null = null;
+const freePointer = { clientX: NaN, clientY: NaN };
 let nativeMenus = { map_open: false, spells_open: false, player_information_open: false };
 let abandonOpen = false;
 let localAbandonOpen = false;
@@ -752,7 +756,10 @@ function hoveredSpell() {
 }
 function stepSpellTier(delta: number): void {
   const row = hoveredSpell();
-  if (row && spellMenu) spellMenu.hovered_tier = hoveredTier = Math.max(0, Math.min(row.unlocked_tier, hoveredTier + delta));
+  if (row && spellMenu) {
+    spellFocus = 'grid';
+    spellMenu.hovered_tier = hoveredTier = Math.max(0, Math.min(row.unlocked_tier, hoveredTier + delta));
+  }
 }
 function assignHoveredSpell(hand: 'left' | 'right'): void {
   const row = hoveredSpell();
@@ -761,7 +768,7 @@ function assignHoveredSpell(hand: 'left' | 'right'): void {
 
 function pollGamepad(): void {
   requestAnimationFrame(pollGamepad);
-  gamepad.poll(flightMouse);
+  gamepad.poll(flightMouse, playing && !nativeFrontend.isActive() && !quakeConsole.isOpen() && !isAbandonVisible());
   // Reconcile both hands before flushing. A simultaneous press on the
   // other trigger belongs to this same poll, including after a disconnect.
   const triggers = (gamepad.held('lt') ? 1 : 0) | (gamepad.held('rt') ? 2 : 0);
@@ -795,6 +802,7 @@ function pollGamepad(): void {
     if (direction === 'up' || direction === 'down') hoveredSlot = (hoveredSlot + 13) % 26;
     const spell = hoveredSpell();
     if (direction && spellMenu) {
+      spellFocus = 'grid';
       spellMenu.hovered_slot = hoveredSlot;
       spellMenu.hovered_tier = hoveredTier = spell?.menu_help?.selected_tier ?? 0;
     }
@@ -856,8 +864,7 @@ const objectiveSpeech = new OriginalSpeech(API, () => gameplayAudio.audioContext
 }, flightMix?.output, staticCampaign ? async (cue, signal) => {
   if (owner?.speech) return new Response(speechWave(owner.speech, cue));
   if (cue.track > 5) throw new Error('This voice track requires the original disc audio');
-  const name = cue.segment === 0 ? 'briefing' + cue.track : 'speech' + cue.track + '-' + cue.segment;
-  return fetch(demoRoot + '/' + name + '.mp3', { signal });
+  return fetch(cue.segment === 0 ? briefingUrl(cue.track) : demoRoot + '/speech' + cue.track + '-' + cue.segment + '.mp3', { signal });
 } : undefined);
 
 function setHint(text: string, controls = false): void {
@@ -934,6 +941,8 @@ function spellPointerActive(): boolean {
 }
 
 function clearMenuKeys(): void {
+  spellFocus = null;
+  spellGuide.hide();
   heldMenuKeys.clear(); spellControlHeld = false; informationHeld = false; spellCloseOnRelease = false;
   touchSpellMenuOpen = false;
   spellPointerPress = null; hud?.cancelSpellAssignment(); mapMouseChord.clear();
@@ -1128,6 +1137,7 @@ interface BridgeState extends OriginalHudState {
   viewport_size?: number;
   minimap_visible?: boolean;
   source_player_names_visible?: boolean;
+  spell_visuals?: number[]; spell_viewer?: number;
   wizard_entities?: { source_slot: number; entity: number; is_ai: boolean; life: number | null; max_life: number | null }[];
   sound_enabled?: boolean;
   sound_volume?: number;
@@ -1456,9 +1466,11 @@ function post(path: string, fields: Record<string, unknown>): Promise<Record<str
 }
 
 let briefingVoice: HTMLAudioElement | undefined;
+function briefingUrl(track: number): string { return demoRoot + '/briefing' + track + '.mp3?v=2'; }
 let briefingTrack: number | undefined;
 async function nativeFrontendChanged(reply: NativeFrontendReply): Promise<void> {
   if (!nativeMode || leavingPage) return;
+  if (reply.joystick) gamepad.configure(reply.joystick);
   if (staticCampaign) {
     if (demoFlight && reply.phase !== lastDiagnosticPhase) {
       lastDiagnosticPhase = reply.phase;
@@ -1480,7 +1492,7 @@ async function nativeFrontendChanged(reply: NativeFrontendReply): Promise<void> 
       briefingVoice = undefined;
       if (cue) {
         const url = owner?.speech ? URL.createObjectURL(speechWave(owner.speech, cue))
-          : demoRoot + '/briefing' + cue.track + '.mp3';
+          : briefingUrl(cue.track);
         briefingVoice = new Audio(url);
         void briefingVoice.play().catch(error => {
           if (error.name !== 'AbortError') console.error('Campaign briefing:', error);
@@ -1983,6 +1995,7 @@ async function pollFrame(forceNative = false): Promise<void> {
     if (nativeMenus.spells_open !== wasSpellsOpen) {
       setHint(controlsHint(nativeMenus.spells_open), true);
       if (!nativeMenus.spells_open) {
+        spellFocus = null;
         spellPointerPress = null;
         spellCloseOnRelease = false;
         hud.cancelSpellAssignment();
@@ -2008,17 +2021,20 @@ async function pollFrame(forceNative = false): Promise<void> {
     spellMenu = { open: nativeMenus.spells_open, hovered_slot: hoveredSlot, hovered_tier: hoveredTier,
       mana: source.player_vitals.mana, wizard_colors: source.spell_menu_wizard_colors,
       panels_opaque: source.spell_menu_panels_opaque, spells: source.player_spells };
-    if (nativeMenus.spells_open && !wasSpellsOpen && document.pointerLockElement === canvas) {
-      const rect = canvas.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0) {
-        const hit = hud.hitTest(...hudPoint(rect.left + Math.min(spellCursorX * rect.width, rect.width - 1),
-          rect.top + Math.min(spellCursorY * rect.height, rect.height - 1)), spellMenu);
-        if (hit) {
-          hoveredSlot = hit.hoveredSlot; hoveredTier = hit.hoveredTier;
-          spellMenu.hovered_slot = hoveredSlot; spellMenu.hovered_tier = hoveredTier;
-        }
+    if (nativeMenus.spells_open && !wasSpellsOpen) focusSpell(...spellMenuPoint(freePointer));
+    if (nativeMenus.spells_open && spellFocus && !isAbandonVisible() && !quakeConsole.isOpen()) {
+      const focus = spellFocus;
+      const spell = focus === 'grid'
+        ? source.player_spells.find(row => row.menu_slot === hoveredSlot)
+        : source.player_spells.find(row => row.hand === focus || row.hand === 'both');
+      if (focus !== 'grid' && spell) {
+        // The rank selector and keyboard actions must follow the same spell
+        // as the guide, even when the pointer is on an equipped hand.
+        spellMenu.hovered_slot = hoveredSlot = spell.menu_slot;
+        spellMenu.hovered_tier = hoveredTier = spell.menu_help?.selected_tier ?? 0;
       }
-    }
+      spellGuide.show(spell, hoveredTier, spellMenu.mana);
+    } else spellGuide.hide();
     const objectiveSelector = source.objective_secret_announcement_record ??
       (state.objective ? hud.objectiveRecord(state.objective.text_selector, state.objective.is_level_end !== 0) : null);
     const hudState: OriginalHudState = { ...state, levelName: currentLevelName, source_top_status: source.source_top_status,
@@ -2059,6 +2075,14 @@ async function pollFrame(forceNative = false): Promise<void> {
     // correct native revision while the source split map is displayed.
     if (isGeometryDisplay(display)) {
       const worldFrame = frame as WorldFrame;
+      if (state.spell_visuals && display instanceof TributeWorldRenderer) {
+        const samples=state.spell_visuals;
+        if (!Array.isArray(samples) || samples.length>4096*8 || samples.length%8 ||
+          samples.some(n=>!Number.isInteger(n)||n<0||n>65535)) throw Error('Invalid spell samples');
+        worldFrame.spellVisuals=samples;
+        worldFrame.spellViewer=state.spell_viewer ??
+          state.wizard_entities?.find(w=>w.source_slot===(state.hud?.local_player_slot??0))?.entity ?? 0;
+      }
       let voxelUpdate: { key: string; projection: VoxelProjection | null } | null = null;
       if (voxelRequested && display instanceof TributeWorldRenderer) {
         const v = state.voxel;
@@ -2245,7 +2269,7 @@ async function sendInput(): Promise<void> {
   const fullStop = queuedFullStops > 0 && !abandonShown && !nativeMenus.spells_open;
   if (fullStop) flightMouse.clear();
   const steering = !wheel && !quakeConsole.isOpen() && !abandonShown && !nativeMenus.map_open && !spells && !gamepad.held('x');
-  const stick = steering ? flightMouse.sticks(gamepad.axes, invertMouse) : undefined;
+  const stick = steering ? flightMouse.sticks(gamepad.axes, invertMouse, gamepad.deadZone, gamepad.digital) : undefined;
   const mouse = flightMouse.sample(invertMouse, lowFlightResolution);
   const command = originalInput(abandonShown || wheel || spells || nativeMenus.map_open ? new Set<string>() : keys,
     mouse.roll, mouse.pitch,
@@ -2582,7 +2606,20 @@ const hudPoint = (x: number, y: number): [number, number] => {
   if (isGeometryDisplay(display)) return display.hudPoint(x, y);
   const rect = canvas.getBoundingClientRect(); return [(x - rect.left) * 640 / rect.width, (y - rect.top) * 480 / rect.height];
 };
-function spellMenuPoint(event: MouseEvent, touch = false): [number, number] {
+// Hover and assignment share the HUD hit test, including the raised tier
+// panel. Leaving the icons dismisses the guide without changing the selection.
+function focusSpell(x: number, y: number) {
+  if (!spellMenu) return null;
+  const hit = hud.hitTest(x, y, spellMenu);
+  spellFocus = hit ? 'grid' : hud.equippedHandAt(x, y, lastHudState);
+  if (hit) {
+    spellMenu.hovered_slot = hoveredSlot = hit.hoveredSlot;
+    spellMenu.hovered_tier = hoveredTier = hit.hoveredTier;
+  }
+  return hit;
+}
+
+function spellMenuPoint(event: Pick<MouseEvent, 'clientX' | 'clientY'>, touch = false): [number, number] {
   if (touch || document.pointerLockElement !== canvas) return hudPoint(event.clientX, event.clientY);
   const rect = canvas.getBoundingClientRect();
   return hudPoint(rect.left + Math.min(spellCursorX * rect.width, rect.width - 1),
@@ -2643,8 +2680,7 @@ canvas.addEventListener('pointerdown', event => {
     const touch = event.pointerType === 'touch';
     const button = event.ctrlKey && event.button === 2 && (event.buttons & 1) ? 0 : event.button;
     spellPointerPress = { id: event.pointerId, button, touch };
-    const hit = hud.hitTest(...spellMenuPoint(event, touch), spellMenu);
-    if (hit) { spellMenu.hovered_slot = hoveredSlot = hit.hoveredSlot; spellMenu.hovered_tier = hoveredTier = hit.hoveredTier; }
+    const hit = focusSpell(...spellMenuPoint(event, touch));
     if (menuKeys().mark && hit) {
       const spell = spellMenu.spells.find(row => row.menu_slot === hit.hoveredSlot);
       const hand = spell && markedSpellHand(button, spell.marked_hand);
@@ -2753,12 +2789,21 @@ window.addEventListener('mouseup', event => {
   releaseButton(event);
   mapMouseChord.release(event.button);
 });
+canvas.addEventListener('pointerleave', () => {
+  if (document.pointerLockElement === canvas) return;
+  freePointer.clientX = freePointer.clientY = NaN;
+  spellFocus = null;
+});
 window.addEventListener('pointermove', event => {
-  if (!playing || !spellPointerActive()) return;
+  if (!playing) return;
+  if (event.pointerType === 'mouse' && document.pointerLockElement !== canvas) {
+    freePointer.clientX = event.clientX;
+    freePointer.clientY = event.clientY;
+  }
+  if (!spellPointerActive()) return;
   if (document.pointerLockElement === canvas && event.pointerType === 'mouse') moveLockedSpellCursor(event);
   if (!nativeMenus.spells_open || !spellMenu) return;
-  const hit = hud.hitTest(...spellMenuPoint(event, event.pointerType === 'touch'), spellMenu);
-  if (hit) { spellMenu.hovered_slot = hoveredSlot = hit.hoveredSlot; spellMenu.hovered_tier = hoveredTier = hit.hoveredTier; }
+  focusSpell(...spellMenuPoint(event, event.pointerType === 'touch'));
 });
 window.addEventListener('mousemove', event => {
   if (mouseCasts.reconcile(event.buttons)) requestInputFlush(true);
@@ -3113,7 +3158,7 @@ async function enterGameplay(status: BridgeStatus, resume = true, resumeAfterSwa
   if (selectedArt && status.renderer !== 'geometry') throw new Error(`${presentationName} visual requires the geometry bridge`);
   const loadTitle = `${currentLevelName} · ${presentationName}`;
   if (staticCampaign) {
-    if (!canvas.getContext('webgl2', {alpha: false, antialias: false, powerPreference: 'high-performance'}))
+    if (!canvas.getContext('webgl2', {alpha: tributeRequested && TributeWorldRenderer.wantsWebGPU(), antialias: false, powerPreference: 'high-performance'}))
       throw new Error('WebGL 2 is unavailable. Enable graphics acceleration and restart your browser, or try the desktop player.');
     meter?.wait('mission');
   } else showBootLoading(loadTitle, 'Downloading world assets…', 8, 'Transferring compressed mission data…');

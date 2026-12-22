@@ -4,11 +4,34 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import struct
 from collections import OrderedDict
 from pathlib import Path
 import wave
 
 from original_campaign_effects import CampaignEffect
+
+
+def repair_briefing(track: int, pcm: bytes) -> bytes:
+    """Mute known bursts in the English GOG pressing without moving CD cues."""
+    rules = json.loads((Path(__file__).parent / 'src/gog-briefings.json').read_bytes())
+    rule = rules.get(str(track))
+    intro = pcm[:45 * 2352]
+    if not rule or hashlib.sha256(intro).hexdigest() != rule['sha256']:
+        return pcm
+
+    # Match owner-speech.ts. Ranges are stereo frames, end exclusive.
+    # Feather both edges, including the jump at the sector 40 splice.
+    samples = bytearray(intro)
+    edge, splice = 64, 40 * 588
+    for start, end in [*rule['gaps'], (splice, splice)]:
+        samples[start * 4:end * 4] = bytes((end - start) * 4)
+        for j in range(edge):
+            for k in (start - j - 1, end + j):
+                if k >= 0:
+                    lft, rgt = struct.unpack_from('<hh', samples, k * 4)
+                    struct.pack_into('<hh', samples, k * 4, int(lft * j / edge), int(rgt * j / edge))
+    return bytes(samples) + pcm[len(intro):]
 
 
 class SpeechCache:
@@ -60,6 +83,8 @@ class SpeechCache:
         with wave.open(io.BytesIO(self.verified[track]), 'rb') as source:
             source.setpos(start); pcm = source.readframes(frames)
         if len(pcm) != frames * 4: raise ValueError('truncated native speech segment')
+        if start == 0:
+            pcm = repair_briefing(track, pcm)
         result = io.BytesIO()
         with wave.open(result, 'wb') as output:
             output.setnchannels(2); output.setsampwidth(2); output.setframerate(44100); output.writeframes(pcm)

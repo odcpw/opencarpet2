@@ -182,9 +182,9 @@ export class QuakeConsole {
     }
     if (!hooks.multiplayer) addGroup('Cheats', 'qc-group-cheats', [
       { title: 'God mode', command: 'god', tip: 'Toggle invincibility' },
-      { title: 'All spells', command: 'give all', tip: 'Unlock all spells' },
+      { title: 'All spells', command: 'give all', tip: 'Unlock every spell tier and cast without mana this mission' },
       { title: 'Refill mana', command: 'give mana', tip: 'Refill mana' },
-      { title: 'Win mission', command: 'win', tip: 'Complete current mission' },
+      { title: 'Win mission', command: 'win', tip: 'Complete this mission and keep its spell pickups' },
     ]);
     addGroup('Tools', 'qc-group-tools', []);
     this.syncActiveButtons();

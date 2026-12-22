@@ -6,6 +6,7 @@ import { broadleaf, leafTexture } from './living-broadleaf';
 import { reflectiveMaterial, terrainHeight, type TerrainPlanes, type WorldSprite } from '../original-world-data';
 import type { BiomePalette, QualityTier } from './atmosphere';
 import { plantWindGlsl, type WindField } from './wind';
+import { LivingWildlife } from './living-wildlife';
 import { LivingUnderstory } from './living-understory';
 import { cell, colony } from './living-habitat';
 import { LivingMeadow } from './living-meadow';
@@ -19,6 +20,28 @@ const TREE_LIMIT = 512;
 const COVER_LIMIT = 2048;
 type Habitat = Pick<TributeTerrain,'light' | 'material' | 'waterData' | 'runoff'>;
 const up=vec(0,1,0);
+const lanes=[[1,0],[-1,0],[0,1],[0,-1]] as const;
+
+// Connect the aprons of neighbouring wall panels. Use four edge bits in
+// the existing contacts texture so a collapsed street leaves no baked path.
+function street(p:TerrainPlanes,x:number,z:number):number {
+  const wall=(x:number,z:number)=>{
+    const t=p.types[cell(x,z)]!;
+    return t>=23 && t<=27 ? t : 0;
+  };
+  let mask=0;
+  for(let j=0;j<4;j++) {
+    const [dx,dz]=lanes[j]!, t=wall(x+dx,z+dz);
+    if(!t) continue;
+    if(t<=24) mask|=1<<j;
+    for(const sign of [-1,1]) {
+      const a=x+sign*dz,b=z+sign*dx;
+      if(wall(a+dx,b+dz) && !wall(a,b) && Math.abs(p.heights[cell(a,b)]!-p.heights[cell(x,z)]!)<=3)
+        mask|=1<<(dx===0 ? (sign*dz>0 ? 0 : 1) : (sign*dx>0 ? 2 : 3));
+    }
+  }
+  return mask;
+}
 
 function scree(): THREE.BufferGeometry {
   const shape = new Shape();
@@ -124,6 +147,11 @@ function material(wind: WindField, lights: SpellLights, erosion: THREE.DataTextu
         float gust=movingGust(root.xz,low ? .71 : .32);
         float stiffness = low ? .103*pigment.a : .062*local.y + .026*max(0.,pigment.a-.8);
         world.xz += windDir*gust*stiffness*max(0.,local.y);
+        if(pigment.a>.01 && dist<30.) {
+          vec2 breeze=downwash(world).xy;
+          world.xz+=breeze*max(0.,local.y)*(low ? .32 : .23);
+          world.y+=.06*sin(windTime*14.+position.x)*dot(breeze,breeze);
+        }
         if (!low && pigment.a>.79) {
           float phase=dot(root.xz,vec2(13.,19.))*.006135923;
           float flutter=sin(5.6*windTime+phase+16.*dot(local.xz,windDir));
@@ -206,7 +234,11 @@ function material(wind: WindField, lights: SpellLights, erosion: THREE.DataTextu
             vec3 detail=dab.gba/dab.r;
             float sun=detail.x;
             painted=lit*(.18+1.34*sun+.24*detail.z);
+            // Transmit more light through the thin edges than through
+            // the dark central vein. The mask is already mip filtered.
+            float thin=smoothstep(.28,.87,sun)*(1.-.67*clamp(detail.y,0.,1.));
             painted+=vec3(.42,.33,.12)*transmission*smoothstep(.49,.92,sun);
+            painted+=vec3(.18,.23,.048)*transmission*thin;
             painted+=vec3(.14,.19,.23)*lit.b*sun;
             painted*=mix(vec3(1.),vec3(.84,.54,.49),detail.y);
           } else {
@@ -228,6 +260,9 @@ function material(wind: WindField, lights: SpellLights, erosion: THREE.DataTextu
             painted*=max(.26,.68+.87*(plate.b-.5)+.5*(grain.b-.5)+.42*plate.a+ridge);
             float moss=smoothstep(.19,.62,transmission)*(1.-smoothstep(.18,.48,pattern.g));
             painted*=mix(vec3(.81,.84,.92),vec3(.53,.69,.41),moss);
+            // Pale lichen around the damp edges of fractured plates.
+            float rim=1.-smoothstep(.015,.097,abs(plate.b+.21*grain.b-.49));
+            painted+=vec3(.12,.137,.064)*moss*rim*grain.a;
           }
         #endif
         gl_FragColor=vec4(painted,1.);
@@ -279,6 +314,7 @@ export class LivingScenery {
   private readonly distant: THREE.InstancedMesh;
   private readonly meadow: LivingMeadow;
   private readonly understory: LivingUnderstory;
+  private readonly wildlife: LivingWildlife;
   private readonly terrain?: Habitat;
   private readonly normal=vec(0,1,0);
   private biome?: BiomePalette['biome'];
@@ -318,7 +354,8 @@ export class LivingScenery {
     this.herbs.layers.set(TRIBUTE_FLORA_LAYER);
     this.meadow=new LivingMeadow(this.shader.uniforms,!!ground);
     this.understory=new LivingUnderstory(this.shader.uniforms,ground);
-    this.group.add(this.trees,this.distant,this.stones,this.herbs,this.meadow.mesh,this.understory.mesh);
+    this.wildlife=new LivingWildlife(this.shader.uniforms);
+    this.group.add(this.trees,this.distant,this.stones,this.herbs,this.meadow.mesh,this.understory.mesh,this.wildlife.mesh);
   }
 
   bindGroundHeat(surface: THREE.ShaderMaterial): void {
@@ -331,6 +368,11 @@ export class LivingScenery {
         m.uniforms[key]=u[key]!;
       m.needsUpdate=true;
     }
+  }
+
+  // A publication may reuse its plane buffers after a crater or a collapse.
+  invalidateTerrain() {
+    this.planes=undefined;
   }
 
   begin(planes: TerrainPlanes, eye: THREE.Vector3, palette: BiomePalette, quality: QualityTier): void {
@@ -403,6 +445,7 @@ export class LivingScenery {
     this.meadow.mesh.geometry.instanceCount=0;
     const margin = this.extent/4;
     const ground=this.terrain?.runoff?.ground;
+    const incident=this.terrain?.light?.pixels;
     for (let z=this.sz/4-margin; z<this.sz/4+margin+4; z++) {
       for (let x=this.sx/4-margin; x<this.sx/4+margin+4; x++) {
         const idx = cell(x,z), tile = types[idx]!;
@@ -416,8 +459,17 @@ export class LivingScenery {
         // and plants on ledges and the gentler ground at the foot of cuts.
         if (hi<1 || hi-lo>10) continue;
         const distance2=(x*4+2-this.sx-8)**2+(z*4+2-this.sz-8)**2;
-        if (this.biome!=='fire_night')
-          this.understory.scatter(planes,this.terrain?.waterData,x,z,lo,hi,daylight,distance2,this.terrain?.runoff?.pixels);
+        if((daylight || this.biome==='night') && lo>1 && hi-lo<=3 && !reflectiveMaterial(tile) && distance2<77*77) {
+          const lane=street(planes,x,z);
+          if(lane) {
+            this.roots[4*idx]=lane;
+            this.roots[4*idx+3]=255;
+            this.understory.garden(planes,x,z,daylight);
+            continue;
+          }
+        }
+        this.understory.scatter(planes,this.terrain?.waterData,x,z,lo,hi,daylight,distance2,
+          this.terrain?.runoff?.pixels,incident,this.biome==='fire_night');
         if (hi<=1) continue;
         const seed = idx * 11 + 197;
         const bank = reflectiveMaterial(tile);
@@ -469,6 +521,9 @@ export class LivingScenery {
     this.contacts.needsUpdate=true;
     this.meadow.publish();
     this.understory.retainFields();
+    if (this.biome==='day' || this.biome==='night') {
+      this.wildlife.scatter(this.understory.mesh.geometry,planes,this.sx,this.sz,!daylight);
+    } else this.wildlife.mesh.visible=false;
     publish(this.stones);
     publish(this.herbs);
   }
@@ -483,6 +538,7 @@ export class LivingScenery {
     this.contacts.dispose();
     this.meadow.dispose();
     this.understory.dispose();
+    this.wildlife.dispose();
     this.cover.dispose();
     this.shader.dispose();
     this.group.removeFromParent();

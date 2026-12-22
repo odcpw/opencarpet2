@@ -8,12 +8,12 @@ import { pastureGlsl } from './living-habitat';
 import { bedrockGlsl, openTerrain } from './living-bedrock';
 import { ScorchGrid, scorchGridGlsl } from './living-scorch';
 import { cragGeometry, reliefGlsl, type RockRelief } from './living-relief';
-import { cloudProjection } from './cloud-volume';
+import { cloudShadow } from './cloud-volume';
 import { shoreLightGlsl } from './shore-light';
 import * as THREE from 'three';
 import { CaveTalus } from './cave-talus';
 import { LivingArchitecture } from './living-architecture';
-import { buildingMaterials } from './building-materials';
+import { buildingMaterials, wallDamage } from './building-materials';
 import { LivingLight } from './living-light';
 import { landscapeField, surfaceField } from './surface-field';
 import { assetBytes, wrappedDelta, type TerrainPlanes, type WorldAssetManifest } from '../original-world-data';
@@ -129,7 +129,7 @@ export class TributeTerrain {
       const enabled = value > 0;
       if (enabled !== this.seamsEnabled) {
         this.seamsEnabled = enabled;
-        if (this.lastPlanes && this.patch) this.updateChunks(this.lastPlanes, true);
+        if (this.lastPlanes && this.patch) this.updateChunks(this.lastPlanes);
       }
       return;
     }
@@ -162,9 +162,7 @@ export class TributeTerrain {
   private readonly shadeTexture = new THREE.DataTexture(this.shadeData, SIDE, SIDE, THREE.RedFormat);
   private sourcePalette?: THREE.DataTexture;
   private readonly normals?: Float32Array;
-  private lastHeights: Uint8Array | null = null;
-  private lastTypes: Uint8Array | null = null;
-  private lastAngles: Uint8Array | null = null;
+  private readonly changedCells = new Uint16Array(SIDE * SIDE);
 
   constructor(initial: BiomePalette, assets: TerrainAssets) {
     const { manifest, blob, terrainPbr: pbr, anisotropy = 8, smooth = false, caveLighting, spellLights = new SpellLights(), windowLights } = assets;
@@ -283,10 +281,8 @@ export class TributeTerrain {
           uniform vec3 sunDir;
           varying float sunlight;
           varying vec4 basin;
-          #ifdef DAYLIGHT
-            ${cloudProjection}
-            uniform float cloudDensity;
-          #endif
+          ${cloudShadow}
+          varying float cloudShade;
           // Trace the raised skyline at mesh vertices, including the live
           // building heights, without a second shadow-map render.
           float skylight(vec3 world) {
@@ -301,6 +297,10 @@ export class TributeTerrain {
           }
         #endif
         flat out float tileId, rockProjection;
+        #if defined(LIVING_WORLD) && !defined(OPEN_TERRAIN) && !defined(CAVE_LIGHTING)
+          attribute vec4 wallAxes;
+          flat out vec4 stoneAxes;
+        #endif
         #ifdef PBR_TILES
           uniform sampler2D shadeMap, sourceLut, sourcePalette, basePalette;
           uniform float neutralIndex;
@@ -326,16 +326,19 @@ export class TributeTerrain {
           #if defined(LIVING_WORLD) && !defined(CAVE_LIGHTING)
             sunlight = skylight(world.xyz);
             basin=texture2D(runoff,world.xz/1024.+.5/256.);
+            cloudShade=bankShadow(sunDir,world.xz);
             #ifdef DAYLIGHT
-              vec2 bankUv=cloudBase(sunDir,world.xz);
-              float mass=textureLod(weather,bankUv,3.).r;
-              float cover=smoothstep(.61,.79,mass+.145*cloudDensity);
-              sunlight*=1.-.46*cover;
+              sunlight*=1.-.49*cloudShade;
+            #else
+              sunlight*=1.-.19*cloudShade;
             #endif
           #endif
           vNormal = normalize(mat3(modelMatrix) * normal);
           vMapUv = mapUv;
           rockProjection = rock;
+          #if defined(LIVING_WORLD) && !defined(OPEN_TERRAIN) && !defined(CAVE_LIGHTING)
+            stoneAxes = wallAxes;
+          #endif
           vec2 atlasCell = tileUv * atlasGrid;
           tileId = floor(atlasCell.x) + 16.0 * floor(atlasCell.y);
           #ifdef PBR_TILES
@@ -354,6 +357,7 @@ export class TributeTerrain {
         uniform sampler2D erosion, shoreMap, tileAtlas, damageMap, surfaceAtlas, shadeMap, sourceLut, sourcePalette, basePalette;
         #if defined(LIVING_WORLD) && !defined(CAVE_LIGHTING)
           uniform float weatherTime;
+          varying float cloudShade;
         #endif
         uniform vec2 atlasGrid;
         uniform float reliefStrength, parallaxStrength, sourceShadeStrength, contactStrength, mistStrength, shaftStrength;
@@ -395,6 +399,9 @@ export class TributeTerrain {
         #ifdef CAVE_LIGHTING
           #define COLONY_FLOOR
           ${caveLightingGlsl}
+        #endif
+        #if defined(LIVING_WORLD) && !defined(OPEN_TERRAIN) && !defined(CAVE_LIGHTING)
+          flat in vec4 stoneAxes;
         #endif
         varying vec3 vWorldPos;
         varying vec3 vNormal;
@@ -573,6 +580,12 @@ export class TributeTerrain {
           }
 
         #endif
+        // Near clipped MSAA edges the bounded gradients can be parallel,
+        // including in UV space. Keep the interpolated surface normal
+        // when the face collapses and omit only undefined relief slopes.
+        vec3 gradientDirection(vec3 v, vec3 fallback) {
+          return dot(v,v)>1e-20 ? normalize(v) : fallback;
+        }
         void main() {
           // Compute explicit gradients before the damage cutout.
           vec3 dp1 = dFdx(vWorldPos), dp2 = dFdy(vWorldPos);
@@ -598,7 +611,7 @@ export class TributeTerrain {
           #endif
           vec3 n = normalize(vNormal);
           if (flatShading) {
-            vec3 face = normalize(cross(dp1, dp2));
+            vec3 face = gradientDirection(cross(dp1,dp2),n);
             n = dot(face,n) < 0.0 ? -face : face;
           }
           vec2 wp = vWorldPos.xz;
@@ -614,7 +627,7 @@ export class TributeTerrain {
             bool masonry = tileId == 8.;
             #ifdef LIVING_WORLD
               masonry = masonry || tileId == 9.;
-              bool building = tileId >= 21. && tileId <= 27. && rockProjection < 1.;
+              bool building = ((tileId >= 21. && tileId <= 27.) || (tileId >= 10. && tileId <= 12.)) && rockProjection < 1.;
               bool natural = (tileId < 7. || tileId >= 35.) && rockProjection < 1.;
               #ifdef CAVE_LIGHTING
                 natural = natural || rockProjection==${PROJECTED_ROCK}.;
@@ -629,7 +642,7 @@ export class TributeTerrain {
               || building
             #endif
           ) {
-            vec3 face = normalize(cross(dp1,dp2));
+            vec3 face = gradientDirection(cross(dp1,dp2),n);
             n = dot(face,n) < 0. ? -face : face;
           }
           float cliff = (masonry || tileId < 7.0 || tileId >= 35.0) ? 1.0 - smoothstep(0.42, 0.82, abs(n.y)) : 0.0;
@@ -753,7 +766,7 @@ export class TributeTerrain {
                 #endif
                 sourceIce=smoothstep(.033,.183,deposit.b-deposit.r+.073*(mineral.a-.5));
               #endif
-              vec3 reliefFace=normalize(cross(dp1,dp2));
+              vec3 reliefFace=gradientDirection(cross(dp1,dp2),surfaceNormal);
               if(dot(reliefFace,surfaceNormal)<0.) reliefFace=-reliefFace;
               // Smoothed vertex normals can point straight up at a sharp
               // edge. Keep steep facets on the wall projection at any LOD.
@@ -902,8 +915,9 @@ export class TributeTerrain {
               // The corner bank folds over a diagonal. Its upper triangle
               // has horizontal courses running along the *other* axis. Use
               // the blank plaster bank there, retaining the one actual pane.
-              float sheet=clamp(tileId-22.,0.,5.);
-              if(tileId==27. && panel.x>panel.y) {
+              float sheet=tileId<13. ? tileId-4. : clamp(tileId-22.,0.,5.);
+              bool folded=tileId==27. && panel.x>panel.y;
+              if(folded) {
                 panel=panel.yx;dx=dx.yx;dy=dy.yx;
                 #ifndef CAVE_LIGHTING
                   sheet=4.;
@@ -913,8 +927,8 @@ export class TributeTerrain {
               vec4 paint = textureGrad(facadePaint,coord,dx,dy);
               vec4 relief = textureGrad(facadeRelief,coord,dx,dy);
               float hand = sign(dx.x*dy.y-dx.y*dy.x);
-              vec3 across = normalize((dp1*dy.y-dp2*dx.y)*hand);
-              vec3 down = normalize((dp2*dx.x-dp1*dy.x)*hand);
+              vec3 across = gradientDirection((dp1*dy.y-dp2*dx.y)*hand,vec3(0.));
+              vec3 down = gradientDirection((dp2*dx.x-dp1*dy.x)*hand,vec3(0.));
               vec2 slope = (relief.rg-.5)*reliefStrength;
               n = normalize(surfaceNormal + (slope.x*across+slope.y*down)*.87);
               glaze = relief.b;
@@ -924,23 +938,36 @@ export class TributeTerrain {
               float flakes = (1.-smoothstep(.02,.14,mineral.r))*smoothstep(.31,.68,strataField.a);
               vec4 plaster = texture2D(erosion, strataUv*11.+.47);
               pigment += .35*(plaster.a-.5)+.34*(plaster.b-.5);
-              vec2 stoneUv=vec2(dot(wp,across.xz),h)+vMapUv*32.;
+              // Even a tiny derivative error is visible when multiplied by
+              // a world coordinate. Use the original triangle's UV axes.
+              vec2 axis=across.xz;
+              #if !defined(OPEN_TERRAIN) && !defined(CAVE_LIGHTING)
+                if (dot(stoneAxes,stoneAxes)>0.) axis=folded ? stoneAxes.zw : stoneAxes.xy;
+              #endif
+              vec2 stoneUv=vec2(dot(wp,axis),h)+vMapUv*32.;
               vec4 pits=texture(landscape,vec3(stoneUv*.125,2.));
               vec4 worn=texture(landscape,vec3(stoneUv*.5,2.));
               float mortar=(1.-glaze)*closeFade;
               pigment+=mortar*(.67*(pits.b-.52)+.39*(pits.a-.81)+.48*(worn.b-.52));
-              pigment=max(.12,pigment);
+              // Occlude the recessed side of chipped masonry in grazing light.
+              float lip=max(0.,dot(vec2(dot(across,sunDir),dot(down,sunDir)),pits.rg-.5));
+              float pit=(1.-smoothstep(.26,.59,pits.b))*min(1.,.31+lip*2.);
+              pigment=max(.12,pigment*(1.-.26*pit*mortar*contactStrength));
               n=normalize(n+mortar*(across*(worn.r-.5)+down*(worn.g-.5))*.36);
               n=normalize(n+mortar*(across*(pits.r-.5)+down*(pits.g-.5))*.72);
-              if (tileId>=23.) {
+              if (tileId>=23. || tileId<13.) {
                 pigment *= .74+.26*smoothstep(.077,.141,panel.y);
                 if (panel.y>.45) pigment *= .73+.27*smoothstep(.45,.507,panel.y);
               }
               vec3 finish = paint.rgb * mix(vec3(pigment)*(1.-.068*flakes)*mix(vec3(1.),vec3(.59,.74,.71),damp),
                                              vec3(1.),glaze);
+              // Lime leached out by rain leaves cool lichen at the foot.
+              float moss=smoothstep(.76,1.,panel.y+.094*(mineral.r-.5))*
+                smoothstep(.39,.78,plaster.a+.31*damp)*mortar;
+              finish=mix(finish,vec3(.24,.31,.14)*(.61+.72*worn.b),.68*moss);
               // Retain pigment from the source bank and its painted ridge caps.
               float seam = tileId==21. || tileId==27. ? 1.-smoothstep(.015,.064,abs(panel.x-panel.y)) : 0.;
-              albedo = mix(finish,albedo,.09+.37*seam);
+              albedo = tileId<13. ? finish : mix(finish,albedo,.09+.37*seam);
               lamp = paint.a;
               emission = vec3(1.26,.45,.04)*lamp + vec3(.22,.36,.15)*lamp*lamp;
             }
@@ -959,6 +986,15 @@ export class TributeTerrain {
           #endif
           #ifdef SCORCH_CAPACITY
             wet = (1.0 - smoothstep(0.1, 2.0, inland)) * (1.0 - smoothstep(0.3, 2.5, h));
+            #if defined(LIVING_WORLD) && !defined(CAVE_LIGHTING) && !defined(VOLCANIC_NIGHT)
+              if(natural && wet>.001) {
+                float surge=swash(wp,weatherTime);
+                float trace=max(surge,.84*swash(wp,weatherTime-.77));
+                float film=1.-smoothstep(.03,.56,h+.44*inland-.27-.59*trace+.24*(mineral.a-.5));
+                wet*=.77+.23*film;
+                albedo*=mix(vec3(1.),vec3(.81,.92,.98),film*wet);
+              }
+            #endif
             albedo *= 1.0 - 0.39 * wet;
             #ifdef LIVING_WORLD
               highp uint marks=scorchCount>0 ? scorchNear(wp) : 0u;
@@ -1129,6 +1165,12 @@ export class TributeTerrain {
             #ifdef LIVING_WORLD
               vec3 colonies=colonyLight(vWorldPos,n,surfaceNormal,albedo,dp1,dp2,lit);
               lit+=colonies;
+              // Trace hyphae only where the living colony actually reaches
+              // damp stone. Light goes out along with the parent mushroom.
+              float veins=1.-smoothstep(.013,.093,abs(mineral.g+.26*strataField.b-.68));
+              float filament=veins*varnish*(1.-smoothstep(11.,36.,dist));
+              lit+=colonies*vec3(.51,.83,.72)*filament;
+              lit+=vec3(.057,.18,.23)*filament*min(1.,length(colonies)*3.);
             #endif
             lit += caveSpells(vWorldPos, n, surfaceNormal, view, albedo, caveWetness(4.0 * inland, h));
           #else
@@ -1152,7 +1194,7 @@ export class TributeTerrain {
                 if (natural && h<1.2) {
                   // The last sheet of water drains through the shingle.
                   // Modulate the damp sheen without expanding the water mask.
-                  float line=.39+.13*sin(1.49*weatherTime+strataField.b*7.);
+                  float line=.26+.31*swash(wp,weatherTime);
                   float film=1.-smoothstep(.05,.46,h-line+inland*.61+.23*(mineral.a-.5));
                   float graze=1.-smoothstep(.22,.89,dot(view,surfaceNormal));
                   lit=mix(lit,lit*vec3(.55,.89,.84)+vec3(.029,.087,.083),film);
@@ -1177,12 +1219,27 @@ export class TributeTerrain {
           #ifdef LIVING_WORLD
             #ifndef CAVE_LIGHTING
               vec4 root = texture2D(contacts,vMapUv);
+              if(root.a>.99 && natural) {
+                int lane=int(floor(root.r*255.+.5));
+                vec2 q=fract(wp*.25)*4.-2.;
+                float x=clamp(q.x,(lane&2)!=0 ? -2. : 0.,(lane&1)!=0 ? 2. : 0.);
+                float z=clamp(q.y,(lane&8)!=0 ? -2. : 0.,(lane&4)!=0 ? 2. : 0.);
+                float d=min(length(q-vec2(x,0.)),length(q-vec2(0.,z)));
+                float worn=1.-smoothstep(.26,.94,d+.45*(mineral.a-.5)+.24*(mineral.r-.5));
+                vec3 clay=vec3(1.28,1.04,.78)*dot(lit,vec3(.28,.59,.13));
+                lit=mix(lit,clay*(.94+.47*mineral.b),worn*(1.-smoothstep(37.,59.,dist)));
+              }
               vec2 offset = (fract(wp*.25)-root.rg)*4.;
               float size = root.b * (1.-smoothstep(61.,99.,dist));
               float shade = 1.-smoothstep(.01,.04+size*size*3.6,dot(offset,offset));
-              lit *= 1.-root.a*shade*min(1.,size*9.);
+              float core=shade*shade;
+              float skirt=(1.-smoothstep(.0,.02+3.96*size*size,dot(offset,offset)))*.22;
+              lit *= 1.-root.a*(.75*shade+.37*core+skirt)*min(1.,size*9.)*contactStrength;
             #endif
+            // Newly fractured stone and ground retain heat in the pits.
             lit += vec3(1.,.227,.028)*smoulder;
+            lit += vec3(.36,.091,.012)*smoulder*smoulder*
+                   (1.-smoothstep(.07,.41,mineral.b))*charAmount;
           #endif
           #ifdef CAVE_LIGHTING
             float fog = 1.0 - caveTransmittance(dist * fogDensity);
@@ -1201,7 +1258,12 @@ export class TributeTerrain {
           #if defined(LIVING_WORLD) && !defined(CAVE_LIGHTING)
             if (lowMist>.001) {
               float veil = driftingMist(wp,weatherTime);
+              float hollow=smoothstep(.34,.83,basin.b+.31*basin.r+.24*(1.-indirect.r));
+              float layer=1.-smoothstep(2.,13.,h+4.*(veil-.5));
               lowMist *= .51 + veil*(1.26+.83*indirect.b);
+              lowMist += mistStrength*layer*hollow*veil*(.075+.11*cloudShade)*smoothstep(6.,49.,dist);
+              // The lit rim of a moving bank picks out damp valley air.
+              lit+=sunColor*lowMist*cloudShade*(1.-cloudShade)*.43*sunlight;
             }
           #endif
           lit = mix(lit, fogColor, lowMist);
@@ -1249,19 +1311,56 @@ export class TributeTerrain {
     if (count) count.value = 0;
   }
 
+  // Keep the hot scan independent of the occasional expensive edit. A
+  // 16-bit address covers the whole torus, including the wrapped corner.
+  private changes(p: TerrainPlanes, old: TerrainPlanes): number {
+    let count = 0;
+    for (let i = 0; i < SIDE * SIDE; i++) {
+      if (p.heights[i] !== old.heights[i] || p.types[i] !== old.types[i] ||
+          p.angles[i] !== old.angles[i] || p.secondary[i] !== old.secondary[i]) {
+        this.changedCells[count++] = i;
+      }
+    }
+    return count;
+  }
+
   updatePlanes(planes: TerrainPlanes): void {
     // Terrain revisions include construction. Scorch comes from world impact effects.
-    const firstLoad = !this.lastHeights || !this.lastTypes || !this.lastAngles;
+    const old = this.lastPlanes;
+    const firstLoad = !old;
+    const count = old ? this.changes(planes, old) : SIDE * SIDE;
     let cellsDirty = firstLoad, heightDirty = firstLoad, waterDirty = firstLoad, shadeDirty = firstLoad;
     let ceilingDirty = firstLoad;
     const ceilings = this.cave ? new Uint8Array(this.chunks.length) : undefined;
     const cells = this.cellData;
-    for (let i = 0; i < SIDE * SIDE; i++) {
+    const dirty = new Uint8Array(this.chunks.length);
+    if (firstLoad) dirty.fill(1);
+    for (let i = 0; !shadeDirty && i < SIDE * SIDE; i++) {
+      shadeDirty = this.shadeData[i] !== planes.shades[i];
+    }
+    if (shadeDirty) this.shadeData.set(planes.shades);
+    for (let j = 0; j < count; j++) {
+      const i = firstLoad ? j : this.changedCells[j]!;
       const h = planes.heights[i]!;
-      if (this.heightData[i] !== h) heightDirty = true;
-      this.heightData[i] = h;
-      if (this.shadeData[i] !== planes.shades[i]) shadeDirty = true;
-      this.shadeData[i] = planes.shades[i]!;
+      const roofChanged = !firstLoad && old.secondary[i] !== planes.secondary[i];
+      const moved = this.heightData[i] !== h;
+      const repainted = firstLoad || old.types[i] !== planes.types[i] || old.angles[i] !== planes.angles[i];
+      if (moved) {
+        heightDirty = true;
+        this.heightData[i] = h;
+        if (!firstLoad) {
+          // Four surrounding cells plus their column walls, including wrap.
+          const x = i & 255, z = i >> 8;
+          for (let dz = -2; dz <= 1; dz++) for (let dx = -2; dx <= 1; dx++) dirty[chunkAt(x+dx, z+dz)] = 1;
+          // Central differences use only the four axial neighbours.
+          if (this.normals) {
+            this.normalAt(planes.heights, this.normals, x-1, z);
+            this.normalAt(planes.heights, this.normals, x+1, z);
+            this.normalAt(planes.heights, this.normals, x, z-1);
+            this.normalAt(planes.heights, this.normals, x, z+1);
+          }
+        }
+      } else if (repainted) dirty[chunkAt(i & 255, i >> 8)] = 1;
       // In a cavern angle bit 3 marks solid floor-to-roof cells. Lava
       // channels occupy the low, liquid-painted parts of the floor.
       const isWater = this.cave ? h === 0 && !!this.waterTypes[planes.types[i]!] :
@@ -1273,7 +1372,6 @@ export class TributeTerrain {
         // Tile and orientation belong to a single cell, including its roof UVs.
         if (ceilings) ceilings[chunkAt(i & 255, i >> 8)] = 1;
       }
-      const roofChanged = !firstLoad && this.lastPlanes!.secondary[i] !== planes.secondary[i];
       if (roofChanged) {
         ceilingDirty = true;
         if (ceilings) {
@@ -1286,9 +1384,9 @@ export class TributeTerrain {
       }
       cells[2 * i] = tile;
       cells[2 * i + 1] = orientation;
-      if (this.architecture && !firstLoad && (this.lastHeights![i] !== h || this.lastTypes![i] !== tile ||
-          ((this.lastAngles![i]! >> 4) & 7) !== orientation)) this.architecture.change(i, this.lastPlanes!, planes);
-      if (this.light && !firstLoad && (this.lastHeights![i] !== h || this.lastTypes![i] !== tile ||
+      if (this.architecture && !firstLoad && (old.heights[i] !== h || old.types[i] !== tile ||
+          ((old.angles[i]! >> 4) & 7) !== orientation)) this.architecture.change(i, old, planes);
+      if (this.light && !firstLoad && (old.heights[i] !== h || old.types[i] !== tile ||
           this.waterData[i] !== water || (this.cave && roofChanged))) {
         this.light.invalidate(i);
         this.runoff?.invalidate(i);
@@ -1303,14 +1401,24 @@ export class TributeTerrain {
     if (cellsDirty) this.waterCells.needsUpdate = true;
     if (waterDirty) this.waterMask.needsUpdate = true;
 
-    if (this.normals && heightDirty) this.recomputeNormals(planes.heights, this.normals);
-    this.updateChunks(planes, firstLoad);
-    this.lastHeights = planes.heights.slice();
-    this.lastTypes = planes.types.slice();
-    this.lastAngles = planes.angles.slice();
-    this.lastPlanes = { ...planes, heights: this.lastHeights, types: this.lastTypes, angles: this.lastAngles,
-      secondary: ceilingDirty ? planes.secondary.slice() : this.lastPlanes!.secondary };
+    if (this.normals && firstLoad) {
+      for (let i = 0; i < SIDE * SIDE; i++) this.normalAt(planes.heights, this.normals, i & 255, i >> 8);
+    }
+    this.updateChunks(planes, dirty);
+    // Snapshot mutable publication buffers only after all consumers have
+    // compared old and new. Reuse their storage on subsequent revisions.
+    if (old) {
+      old.heights.set(planes.heights);
+      old.types.set(planes.types);
+      old.angles.set(planes.angles);
+      if (ceilingDirty) old.secondary.set(planes.secondary);
+      old.shades = planes.shades;
+    } else {
+      this.lastPlanes = { ...planes, heights: planes.heights.slice(), types: planes.types.slice(),
+        angles: planes.angles.slice(), secondary: planes.secondary.slice() };
+    }
     if ((heightDirty || ceilingDirty) && this.damageProjection) this.refreshVoxelDamage();
+    if(count || ceilingDirty) this.talus?.invalidate();
     if (ceilings && (ceilingDirty || cellsDirty)) this.updateCaveCeilings(ceilings);
   }
 
@@ -1384,20 +1492,8 @@ export class TributeTerrain {
     if (changed) this.sourcePalette.needsUpdate = true;
   }
 
-  private updateChunks(planes: TerrainPlanes, firstLoad: boolean): void {
-    const dirty = new Uint8Array(this.chunks.length);
-    if (firstLoad) dirty.fill(1);
-    else {
-      const mark = (x: number, z: number) => { dirty[chunkAt(x, z)] = 1; };
-      for (let z = 0; z < SIDE; z++) for (let x = 0; x < SIDE; x++) {
-        const at = z * SIDE + x;
-        if (planes.heights[at] !== this.lastHeights![at]) {
-          // A changed node influences the four surrounding native cells and their column walls.
-          for (let dz = -2; dz <= 1; dz++) for (let dx = -2; dx <= 1; dx++) mark(x + dx, z + dz);
-        } else if (planes.types[at] !== this.lastTypes![at] || planes.angles[at] !== this.lastAngles![at]) mark(x, z);
-      }
-    }
-    for (let i = 0; i < this.chunks.length; i++) if (dirty[i]) this.rebuildChunk(i, planes);
+  private updateChunks(planes: TerrainPlanes, dirty?: Uint8Array): void {
+    for (let i = 0; i < this.chunks.length; i++) if (!dirty || dirty[i]) this.rebuildChunk(i, planes);
   }
 
   /** Keep the authored shell; mask only actual removed cells near its surface. */
@@ -1490,7 +1586,38 @@ export class TributeTerrain {
     return { geometry, material: this.interiorMaterial };
   }
 
-  private nativeGeometry(data: ReturnType<typeof voxelChunkData>): THREE.BufferGeometry {
+  // Building tiles retain their source triangles even in the relief mesh.
+  // Each triangle has separate vertices. Its two UV axes follow the two
+  // perpendicular cell edges, including rotated and mirrored atlas tiles.
+  private bindWallAxes(geometry: THREE.BufferGeometry): void {
+    if (this.cave || !this.normals || geometry.hasAttribute('wallAxes')) return;
+    const position = geometry.getAttribute('position'), uv = geometry.getAttribute('tileUv');
+    const index = geometry.getIndex()!;
+    const axes = new Float32Array(position.count * 4);
+    const rows = Math.ceil(this.sourceTerrain.count / 16);
+    for (let i = 0; i < index.count; i += 3) {
+      const a = index.getX(i);
+      const tile = Math.floor(uv.getX(a) * 16) + Math.floor(uv.getY(a) * rows) * 16;
+      if ((tile < 21 || tile > 27) && !wallDamage(tile)) continue;
+      for (let edge = 0; edge < 3; edge++) {
+        const b = index.getX(i + edge), c = index.getX(i + (edge + 1) % 3);
+        const u = uv.getX(c) - uv.getX(b), v = uv.getY(c) - uv.getY(b);
+        if ((u === 0) === (v === 0)) continue;
+        const x = position.getX(c) - position.getX(b), z = position.getZ(c) - position.getZ(b);
+        const length = Math.hypot(x, position.getY(c) - position.getY(b), z);
+        if (!length) continue;
+        const scale = Math.sign(u || v) / length;
+        for (let j = 0; j < 3; j++) {
+          const at = index.getX(i + j) * 4 + (u ? 0 : 2);
+          axes[at] = x * scale;
+          axes[at + 1] = z * scale;
+        }
+      }
+    }
+    geometry.setAttribute('wallAxes', new THREE.BufferAttribute(axes, 4));
+  }
+
+  private nativeGeometry(data: ReturnType<typeof voxelChunkData>, walls = true): THREE.BufferGeometry {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(data.positions, 3));
     geometry.setAttribute('normal', new THREE.Float32BufferAttribute(data.normals, 3));
@@ -1499,6 +1626,7 @@ export class TributeTerrain {
     geometry.setAttribute('rock', new THREE.Float32BufferAttribute(data.rock, 1));
     if(this.normals) geometry.setAttribute('crag',new THREE.BufferAttribute(new Float32Array(data.rock.length),1));
     geometry.setIndex(data.indices);
+    if (walls) this.bindWallAxes(geometry);
     geometry.computeBoundingSphere();
     return geometry;
   }
@@ -1536,20 +1664,12 @@ export class TributeTerrain {
 
   private rebuildChunk(i: number, planes: TerrainPlanes): void {
     const chunk = this.chunks[i]!, terrain = this.sourceTerrain;
-    const source = sourceChunkData(chunk.cx, chunk.cz, planes, terrain, this.patch);
-    if (this.normals) {
-      for (let j = 0; j < source.positions.length; j += 3) {
-        const x = (chunk.cx * CHUNK + source.positions[j]! / CELL) & 255;
-        const z = (chunk.cz * CHUNK + source.positions[j+2]! / CELL) & 255;
-        const k = (z * SIDE + x) * 3;
-        for (let c = 0; c < 3; c++) source.normals[j+c] = this.normals[k+c]!;
-      }
-    }
+    const source = sourceChunkData(chunk.cx, chunk.cz, planes, terrain, this.patch, 0, this.normals);
     chunk.surface=this.openMaterial && !this.patch && openTerrain(planes.types,chunk.cx,chunk.cz)
       ? this.openMaterial : this.material;
     chunk.mesh.material=chunk.surface;
     chunk.groups=undefined;
-    const far = this.nativeGeometry(source);
+    const far = this.nativeGeometry(source, chunk.surface !== this.openMaterial);
     // Only a patch cutout needs a distinct close-range column mesh.
     const near = this.patch ? this.nativeGeometry(voxelChunkData(chunk.cx, chunk.cz, planes, terrain,
       this.patch, this.seamsEnabled)) : far;
@@ -1561,22 +1681,15 @@ export class TributeTerrain {
     if (!oldNear && !oldFar) oldDisplayed.dispose();
   }
 
-  private recomputeNormals(heights: Uint8Array, normals: Float32Array): void {
-    const hAt = (x: number, z: number) => heights[((z & 255) * SIDE) + (x & 255)]! * 0.5;
-    for (let z = 0; z < SIDE; z++) {
-      for (let x = 0; x < SIDE; x++) {
-        const dx = hAt(x + 1, z) - hAt(x - 1, z);
-        const dz = hAt(x, z + 1) - hAt(x, z - 1);
-        const nx = -dx;
-        const ny = CELL * 2;
-        const nz = -dz;
-        const inv = 1 / Math.hypot(nx, ny, nz);
-        const out = (z * SIDE + x) * 3;
-        normals[out] = nx * inv;
-        normals[out + 1] = ny * inv;
-        normals[out + 2] = nz * inv;
-      }
-    }
+  private normalAt(heights: Uint8Array, normals: Float32Array, x: number, z: number): void {
+    const row = (z & 255) * SIDE, col = x & 255;
+    const dx = (heights[row + ((x+1) & 255)]! - heights[row + ((x-1) & 255)]!) * .5;
+    const dz = (heights[((z+1) & 255) * SIDE + col]! - heights[((z-1) & 255) * SIDE + col]!) * .5;
+    const inv = 1 / Math.hypot(dx, CELL * 2, dz);
+    const out = (row + col) * 3;
+    normals[out] = -dx * inv;
+    normals[out + 1] = CELL * 2 * inv;
+    normals[out + 2] = -dz * inv;
   }
 
   releaseChunkBuffers(): void {
@@ -1655,6 +1768,7 @@ export class TributeTerrain {
         // the fade. Cache a small extra ring so turns don't churn buffers.
         if(relief && near && !chunk.reliefReady && this.lastPlanes) {
           chunk.nearGeometry=cragGeometry(chunk.farGeometry,chunk.cx,chunk.cz,this.lastPlanes,this.cave,this.rockRelief);
+          if (chunk.surface !== this.openMaterial) this.bindWallAxes(chunk.nearGeometry);
           chunk.reliefReady=true;
           chunk.near=undefined;
         } else if(relief && distance>138 && chunk.reliefReady) {

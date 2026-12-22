@@ -4,8 +4,8 @@ import { cottonGrass, heather } from './heathland';
 import { hash } from './scenery-shape';
 
 export const REED=0, SEDGE=1, UMBEL=2, KNAPWEED=3, FERN=4, DRY_REED=5, HEATHER=6, COTTON=7;
-// Both atlases share the shore pages. Only one is uploaded per landscape.
-export const ESPARTO=2, ROCKROSE=3, BRUSH=4;
+// Keep species IDs stable where moist banks meet dry scrub.
+export const ESPARTO=8, ROCKROSE=9, BRUSH=10;
 let atlas: Uint8Array | undefined, dryAtlas: Uint8Array | undefined;
 
 // Culms with alternating strap leaves and a branched, drooping panicle.
@@ -131,7 +131,7 @@ function wildflowers(p: PlantPaint, umbel:boolean) {
 }
 
 function paintPlants(dry:boolean) {
-  const p=new PlantPaint(dry ? 6 : 8);
+  const p=new PlantPaint(dry ? 11 : 8);
   p.page(REED); reed(p,false);
   p.page(DRY_REED); reed(p,true);
   p.page(SEDGE); sedge(p);
@@ -139,7 +139,6 @@ function paintPlants(dry:boolean) {
     p.page(ESPARTO); esparto(p);
     p.page(ROCKROSE); rockrose(p,true);
     p.page(BRUSH); rockrose(p,false);
-    return p.pixels;
   }
   p.page(UMBEL); wildflowers(p,true);
   p.page(KNAPWEED); wildflowers(p,false);

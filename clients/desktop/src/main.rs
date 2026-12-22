@@ -1152,7 +1152,6 @@ fn run(args: &[String], manifest: &manifest::ResolvedManifest, pack: Option<&str
                     {
                         ui.dismiss_results_with_click(&mut rt, &assets, &mixer);
                     } else if button == 1 {
-                        let opens_joystick = rt.mode() == "title" && ui.joystick_title_hit(x, y, &assets);
                         match ui.handle_click(x, y, &mut rt, &assets, &mixer, &mut speech) {
                             MenuOutcome::Quit => break 'app,
                             MenuOutcome::ReplayIntro => {
@@ -1163,9 +1162,6 @@ fn run(args: &[String], manifest: &manifest::ResolvedManifest, pack: Option<&str
                                 }
                             }
                             MenuOutcome::Stay => {}
-                        }
-                        if opens_joystick && ui.subscreen == FrontendSubscreen::Settings {
-                            ui.open_source_joystick(&rt);
                         }
                         if ui.subscreen == FrontendSubscreen::ConfirmQuit && !ui.confirmation_open() {
                             ui.open_quit();

@@ -1,4 +1,4 @@
-import { Vector2 } from 'three';
+import { Vector2, Vector4 } from 'three';
 import type { BiomeId } from './atmosphere.ts';
 
 export interface WindSample {
@@ -34,7 +34,45 @@ const SWIRL_WAVE = Math.PI * 2 * 9 / 1024;
 // wave vectors close at both seams, including when the travel wraps.
 // The broad front moves through an entire tree and nearby grasses. The
 // short ripples bend flexible stems more than stiff branches.
+// Short swept footprint, anchored at the carpet. The two pressure
+// ridges diverge behind the rider and dissipate towards the tail.
+export const slipstreamGlsl=`
+  uniform vec4 carpet, slip;
+  uniform int pulseCount;
+  uniform vec4 pulses[3];
+  vec3 shock(vec3 p) {
+    vec3 total=vec3(0.);
+    for(int i=0;i<3;i++) {
+      if(i>=pulseCount) break;
+      vec4 pulse=pulses[i];
+      vec3 d=p-pulse.xyz;
+      if(dot(d,d)>169.) continue;
+      float r=length(d);
+      float front=r-.62-12.*pulse.w;
+      float weight=1.-smoothstep(.16,.89,pulse.w);
+      float ring=weight*(1.-smoothstep(.19,1.53,abs(front)));
+      total+=vec3(d.xz*ring/max(.54,r),ring);
+    }
+    return clamp(total,vec3(-1.),vec3(1.));
+  }
+  vec3 downwash(vec3 p) {
+    vec3 d=p-carpet.xyz;
+    vec3 wave=pulseCount>0 ? shock(p) : vec3(0.);
+    if(carpet.w<=0. || abs(d.y)>5. || dot(d,d)>400.) return wave;
+    float trail=clamp(-dot(d.xz,slip.xy),0.,slip.z);
+    vec2 lateral=d.xz+trail*slip.xy;
+    float radius=1.65+.19*trail;
+    float r=length(lateral)/radius;
+    float pressure=carpet.w*(1.-smoothstep(1.,5.,abs(d.y)))
+      *(1.-smoothstep(.14,1.,trail/max(1.,slip.z)));
+    float sweep=pressure*(1.-smoothstep(.25,1.35,r));
+    float crest=pressure*(1.-smoothstep(.03,.33,abs(r-.77)));
+    vec2 force=sweep*(lateral/radius*1.67-.23*slip.xy)+wave.xy;
+    return vec3(force*inversesqrt(max(1.,dot(force,force))),max(crest,wave.z));
+  }
+`;
 export const plantWindGlsl=`
+  ${slipstreamGlsl}
   uniform vec2 windTravel, windDir;
   uniform float windSpeed, windTime;
   float movingGust(vec2 root,float flexibility) {
@@ -47,12 +85,39 @@ export const plantWindGlsl=`
 
 export class WindField {
   readonly uniforms = {
+    pulseCount: { value: 0 },
+    pulses: { value: Array.from({length:3},()=>new Vector4()) },
+    carpet: { value: new Vector4(0,0,0,0) },
+    slip: { value: new Vector4(1,0,0,0) },
     windDir: { value: new Vector2(1, 0) },
     windTravel: { value: new Vector2() },
     windSpeed: { value: 0 },
     windGust: { value: 0 },
     windTime: { value: 0 },
   };
+
+  // Called once per simulation view, never for a reflection or shadow.
+  sweep(x:number,y:number,z:number,dx:number,dz:number,dt:number,continuous:boolean) {
+    const head=this.uniforms.carpet.value, axis=this.uniforms.slip.value;
+    const length=Math.hypot(dx,dz);
+    if(!continuous || length>Math.max(.5,dt*125) || Math.abs(y-head.y)>7) {
+      head.set(x,y,z,0);
+      axis.z=0;
+      return;
+    }
+    if(dt<=0) return;
+    const speed=length/dt;
+    const strength=Math.min(1,Math.max(0,(speed-1.5)/14));
+    if(speed>1.5) {
+      const blend=head.w<.02 ? 1 : 1-Math.exp(-13*dt);
+      const vx=axis.x*(1-blend)+blend*dx/length, vz=axis.y*(1-blend)+blend*dz/length;
+      const norm=Math.hypot(vx,vz);
+      if(norm>.01) { axis.x=vx/norm; axis.y=vz/norm; }
+    }
+    axis.z=Math.min(16,axis.z*Math.exp(-dt*2.3)+length);
+    const pressure=strength+(head.w-strength)*Math.exp(-dt*(strength>head.w ? 15 : 4));
+    head.set(x,y,z,pressure<.001 ? 0 : pressure);
+  }
 
   private readonly current: WindSample = { dirX: 1, dirZ: 0, speed: 0, gust: 0, time: 0 };
   private biome: BiomeId | undefined;
