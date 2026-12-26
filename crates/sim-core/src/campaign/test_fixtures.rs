@@ -92,6 +92,12 @@ pub(crate) fn ordinary_package(level: u16) -> PathBuf {
     }
 }
 
+pub(crate) fn level18_hunter_package() -> PathBuf {
+    std::env::var_os("MC_CREATURE23_LEVEL18_PACKAGE")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| ordinary_package(18))
+}
+
 pub(crate) fn installed_level_two_package() -> PathBuf {
     std::env::var_os("MC_CAMPAIGN_PACKAGE")
         .map_or_else(|| installed_ordinary_package(2), PathBuf::from)

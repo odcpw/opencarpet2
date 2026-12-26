@@ -1,3 +1,5 @@
+import { BlastAtlas, type BlastField } from './blast-field';
+import { ImpactWater } from './impact-water';
 import { explosion, standingFire } from './living-combustion';
 import * as THREE from 'three';
 import { reflectiveMaterial, wrappedDelta, type TerrainPlanes, type WorldFrame, type WorldSprite } from '../original-world-data';
@@ -214,6 +216,7 @@ export class TributeVfx {
   private readonly byEntity = new Uint16Array(65536);
   private roles = new Uint8Array(4096);
   private nextRoles = new Uint8Array(4096);
+  readonly sea = new ImpactWater();
   private readonly waterHits = new Uint16Array(64);
   private readonly burners = new Uint16Array(4096);
   private readonly freshEmitter = new Uint8Array(4096);
@@ -225,6 +228,10 @@ export class TributeVfx {
   // pressure wave only after the existing impact deduplication.
   private readonly waves=Array.from({length:3},()=>new THREE.Vector4(0,0,0,2));
   private waveHead=0;
+  // The live Meteor crest takes priority over its many secondary explosions.
+  readonly blasts = new BlastAtlas();
+  private readonly fronts=this.waves.map(()=>new THREE.Vector4());
+  private frontCount=0;
   private recentHead = 0;
   private readonly scorch = {
     scorchCount: { value: 0 }, scorchCenters: { value: new Float32Array(MAX_SCORCH * 2) },
@@ -262,7 +269,9 @@ export class TributeVfx {
     this.count = this.geometry.instanceCount = this.burnerCount = this.scorch.scorchCount.value = 0;
     this.byEntity.fill(0);
     this.reportedBy.fill(0);
+    this.sea.reset();
     this.waveHead=0;
+    this.frontCount=0;
     for(const wave of this.waves) wave.w=2;
     this.elapsed = this.lastWake = this.recentHead = 0;
     this.seed = 0x25a95d;
@@ -271,6 +280,8 @@ export class TributeVfx {
   dispose(): void {
     this.reset();
     this.group.removeFromParent();
+    this.sea.dispose();
+    this.blasts.texture.dispose();
     this.geometry.dispose();
     this.material.dispose();
     this.uniforms.billows.value.dispose();
@@ -300,13 +311,26 @@ export class TributeVfx {
     this.fadeScorch(dt);
     if (frame !== this.previous) this.observe(frame, planes);
     this.emitTrails(frame, planes, dt);
+    this.sea.update(dt);
     if(this.living) {
       const {pulses,pulseCount}=wind.uniforms;
-      pulseCount.value=0;
+      wind.uniforms.blastMap.value = this.blasts.texture;
+      pulseCount.value=this.frontCount;
+      for(let i=0;i<this.frontCount;i++) pulses.value[i]!.copy(this.fronts[i]!);
+      this.frontCount=0;
       for(const wave of this.waves) {
         if(wave.w>=.9) continue;
-        pulses.value[pulseCount.value++]!.set(cameraPos.x+wrappedDelta(wave.x,cameraPos.x),
-          wave.y,cameraPos.z+wrappedDelta(wave.z,cameraPos.z),wave.w);
+        // Do not let native secondary flashes reintroduce an unshielded
+        // circular gust under a large front.
+        let secondary = false;
+        for (let i = 0; i < pulseCount.value; i++) {
+          const p = pulses.value[i]!;
+          if (p.w < 0 && wrappedDelta(wave.x,p.x)**2 + wrappedDelta(wave.z,p.z)**2 < (4-p.w)**2) secondary = true;
+        }
+        if (secondary) { wave.w = 2; continue; }
+        if(pulseCount.value<pulses.value.length)
+          pulses.value[pulseCount.value++]!.set(cameraPos.x+wrappedDelta(wave.x,cameraPos.x),
+            wave.y,cameraPos.z+wrappedDelta(wave.z,cameraPos.z),wave.w);
         wave.w+=dt;
       }
     }
@@ -442,10 +466,17 @@ export class TributeVfx {
     const surface = water ? WATER_Y : landHeight(planes, x, z);
     const nearSurface = Math.abs(y - surface) <= 3;
     if (!nearSurface && !explicit) return;
+    // Meteor's trail publishes explosion sprites all the way down to
+    // sea level. Only the projectile contact may displace the surface.
+    if (this.living && water && !this.molten && nearSurface && explicit && matchOtherSlot) return;
     const origin = explicit ? 1 : -1;
     if (matchOtherSlot && this.matchedReport(x, y, z, origin)) return;
     const splash = water && nearSurface;
     const baseY = nearSurface ? surface : y;
+    if (this.living && splash && !this.molten) {
+      this.boil(planes, x, z, 0);
+      return;
+    }
     if(this.living) this.waves[this.waveHead++%this.waves.length]!.set(x,baseY,z,0);
     if (nearSurface && !water) this.addScorch(x, z, surface);
     if (splash && this.molten) {
@@ -498,18 +529,69 @@ export class TributeVfx {
     return waterAt(planes,x,z,this.liquid);
   }
 
+  // A busy renderer can skip the final flyer tick. Look only for a
+  // newly published splash on that flight path, never a despawn alone.
+  freshSplash(frame: WorldFrame, planes: TerrainPlanes, owner: number, x: number, z: number, reach: number) {
+    let nearest: WorldSprite | undefined, best = reach * reach;
+    for (const s of frame.sprites) {
+      if (s.source !== owner || spriteRole(s) !== SPLASH) continue;
+      const prior = this.byEntity[s.entity]! - 1;
+      if (prior >= 0 && this.roles[prior] === SPLASH) continue;
+      const u = s.x / UNIT, v = s.y / UNIT;
+      const distance = wrappedDelta(u, x) ** 2 + wrappedDelta(v, z) ** 2;
+      if (distance <= best && Math.abs(s.z / UNIT - WATER_Y) <= 3 && this.liquidAt(planes, u, v)) {
+        nearest = s;
+        best = distance;
+      }
+    }
+    return nearest;
+  }
+
   shockFront(x:number,y:number,z:number,water:boolean) {
-    this.waves[this.waveHead++%this.waves.length]!.set(x,y,z,0);
+    this.kickUp(x,y,z,water);
+  }
+
+  // Coordinates are already wrapped to the camera by SpellEffects.
+  pressureFront(x: number, z: number, radius: number, force: number, field: BlastField) {
+    if (!this.living || this.frontCount === this.fronts.length) return -1;
+    const slot = this.frontCount++;
+    this.blasts.bind(slot, field);
+    this.fronts[slot]!.set(x, force, z, -radius);
+    return slot;
+  }
+
+  private kickUp(x:number,y:number,z:number,water:boolean) {
     for(let j=0;j<18 && this.count<AMBIENT_LIMIT;j++)
       this.emit(water?SPRAY:POWDER,x,y,z,1.9,water?1.8:-1.25);
   }
 
-  meteorStrike(x:number,y:number,z:number,water:boolean) {
-    this.shockFront(x,y,z,water);
-    if(!water) this.addScorch(x,z,y);
+  private boil(planes: TerrainPlanes, x: number, z: number, rank: number) {
+    this.sea.strike(x, z, rank, (u, v) => this.liquidAt(planes, u, v));
+    const scale = rank ? 1.19 + .31 * rank : 1;
+    // Two layers of wind-driven vapour. The skirt rolls out across the
+    // surface while the hotter centre rises through it.
+    for (let i = 0; i < (rank ? 11 + rank * 3 : 18) && this.count < CAPACITY; i++) {
+      const col = i % 3 === 0, m = this.count * 4;
+      this.emit(STEAM, x, WATER_Y, z, scale, 1.85 + .25 * rank + .85 * this.random());
+      this.motion[m+1] = scale * (col ? 3.3 : .75) * (.7 + this.random() * .6);
+      const spread = col ? .63 : 3.6;
+      this.motion[m] = this.motion[m]! * spread;
+      this.motion[m+2] = this.motion[m+2]! * spread;
+    }
+    for (let i = 0; i < 16 + 6 * rank && this.count < CAPACITY; i++)
+      this.emit(SPRAY, x, WATER_Y, z, scale, 1.65 + .28 * rank);
+  }
+
+  meteorStrike(planes: TerrainPlanes, x: number, y: number, z: number, water: boolean, rank: number) {
+    if (water && !this.molten) {
+      this.boil(planes, x, z, rank);
+      return;
+    }
+    this.kickUp(x,y,z,false);
+    if (!water) this.addScorch(x,z,y);
     for(let i=0;i<20 && this.count<AMBIENT_LIMIT;i++) {
-      this.emit(water?STEAM:SMOKE,x,y,z,1.75+(i%4)*.47,2.3);
-      this.emit(water?SPRAY:EMBER,x,y,z,2.55,-2.1);
+      this.emit(SMOKE,x,y,z,1.75+(i%4)*.47,2.3);
+      this.emit(EMBER,x,y,z,2.55,-2.1);
     }
   }
 
@@ -519,6 +601,35 @@ export class TributeVfx {
       this.emit(POWDER,x,y,z,1.34,-.86);
       this.emit(SMOKE,x,y,z,collapse?1.82:.71,1.25);
     }
+  }
+
+  // Keep a reserve for the primary impact, even under sustained collapse.
+  debrisContact(p:TerrainPlanes,x:number,y:number,z:number,size:number,wet:boolean) {
+    if(this.count>=AMBIENT_LIMIT)return;
+    if(wet && !this.molten && size>.52)
+      this.sea.strike(x,z,0,(u,v)=>this.liquidAt(p,u,v),size*.14);
+    for(let i=0;i<3;i++)
+      this.emit(wet ? this.molten ? EMBER : SPRAY : POWDER,x,y,z,size,wet ? 1.15 : -.76);
+    if(size>.55)this.emit(wet ? STEAM : SMOKE,x,y,z,size*.69,1.13);
+  }
+
+  lightningSpray(x:number,z:number) {
+    if(this.molten || this.count+18>=AMBIENT_LIMIT)return;
+    // A hollow crown, lower and narrower than Meteor's ejecta.
+    for(let j=0;j<18;j++){
+      const a=TAU*j/18, c=Math.cos(a),s=Math.sin(a);
+      this.emit(SPRAY,x+.48*c,WATER_Y,z+.48*s,1.26,.95);
+      const i=(this.count-1)*4, v=2.1+this.random()*2.65;
+      this.motion[i]=c*v;
+      this.motion[i+1]=4.2+this.random()*5.1;
+      this.motion[i+2]=s*v;
+    }
+  }
+
+  vent(x:number,y:number,z:number,scale:number,steam=false) {
+    if(this.count>=AMBIENT_LIMIT)return;
+    this.emit(steam?STEAM:SMOKE,x,y,z,scale,2.1+this.random()*1.5);
+    if(!steam)this.emit(EMBER,x,y,z,scale*.85,1.3);
   }
 
   private emit(kind: number, x: number, y: number, z: number, scale: number, lifetime?: number): void {
@@ -563,7 +674,9 @@ export class TributeVfx {
       }
       const x = p[at]!, z = p[at + 2]!;
       wind.vectorAt(x, z, time, biome, this.localWind);
-      const carry = kind === SPRAY ? .16 : .74 + .46 * age;
+      const up=wind.uniforms.whirl.value[0]!.w ? wind.entrain(x,y,z,this.localWind) : 0;
+      y+=dt*up*(kind===SPRAY?.66:.95);
+      const carry = kind === SPRAY ? .16+Math.min(.58,up*.08) : .74 + .46 * age;
       let vx = v[m]! + this.localWind.x * carry, vz = v[m + 2]! + this.localWind.y * carry;
       if (kind === EMBER) {
         const spin = p[at + 6]! + age * 11.;
@@ -577,7 +690,7 @@ export class TributeVfx {
     }
   }
 
-  private addScorch(x: number, z: number, height: number): void {
+  addScorch(x: number, z: number, height: number): void {
     const { scorchCount: count, scorchCenters: centers, scorchRadii: radii, scorchAlpha: alpha } = this.scorch;
     if (count.value === MAX_SCORCH) this.dropOldestScorches(1);
     const i = count.value++;

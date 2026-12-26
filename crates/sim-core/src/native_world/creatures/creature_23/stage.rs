@@ -762,11 +762,7 @@ mod tests {
     fn qualified_constructor_counters() -> &'static [u8; 29] {
         static COUNTERS: std::sync::OnceLock<[u8; 29]> = std::sync::OnceLock::new();
         COUNTERS.get_or_init(|| {
-            let package = std::env::var_os("MC_CREATURE23_LEVEL18_PACKAGE").map_or_else(
-                || std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                    .join("../../private/generated/all-spells-20261104-integration/current-owner-package/level18"),
-                std::path::PathBuf::from,
-            );
+            let package = crate::campaign::test_fixtures::level18_hunter_package();
             let owner = crate::campaign::CampaignSession::open(
                 package, crate::campaign::spec::CampaignSelection::ordinary(18).unwrap(),
             ).expect("actual whole Level18 source runtime metadata");

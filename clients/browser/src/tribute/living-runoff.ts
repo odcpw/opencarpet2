@@ -24,21 +24,44 @@ export class LivingRunoff {
   private readonly outlet=new Int32Array(SIDE*SIDE);
   private readonly drop=new Uint8Array(SIDE*SIDE);
   private readonly dirty=new Uint8Array(GRID*GRID).fill(1);
+  private readonly reroute=new Uint8Array(SIDE*SIDE).fill(1);
+  private readonly repaint=new Uint8Array(SIDE*SIDE).fill(1);
+  private readonly starts=new Uint16Array(SIDE*SIDE);
+  private count=SIDE*SIDE;
   private full=true;
 
   readonly ground?: RealmGround;
 
   constructor(ground?: RealmGround) {
+    for(let k=0;k<this.count;k++) this.starts[k]=k;
     this.ground=ground;
     this.texture.minFilter=this.texture.magFilter=THREE.LinearFilter;
     this.texture.wrapS=this.texture.wrapT=THREE.RepeatWrapping;
     this.texture.onUpdate=()=>{this.full=false;};
   }
 
+  // Each upstream contribution travels along one path for at most
+  // REACH steps. Repaint both the old path and its replacement.
+  private trace(k:number) {
+    for(let step=0;step<=REACH && k>=0;step++) {
+      this.repaint[k]=1;
+      k=this.outlet[k]!;
+    }
+  }
+
   invalidate(at:number) {
     // A changed height can redirect a neighbour, then all its downstream
     // cells. Nothing beyond this halo depends on the edit.
     const x=at&255,z=at>>8,r=1+REACH;
+    // Only these nine outlets use the changed cell as input. Trace
+    // before any routes change, including across the two map seams.
+    for(let v=z-1;v<=z+1;v++) for(let u=x-1;u<=x+1;u++) {
+      const k=cell(u,v);
+      if(this.reroute[k]) continue;
+      this.reroute[k]=1;
+      this.starts[this.count++]=k;
+      this.trace(k);
+    }
     for(let j=(z-r)>>4;j<=(z+r)>>4;j++) for(let i=(x-r)>>4;i<=(x+r)>>4;i++)
       this.dirty[(i&15)+GRID*(j&15)]=1;
   }
@@ -97,11 +120,14 @@ export class LivingRunoff {
   update(p:TerrainPlanes,water:Uint8Array): number {
     const flags=this.dirty;
     let cells=0;
-    for(let i=0;i<flags.length;i++) {
-      if(!flags[i]) continue;
-      const x=(i%GRID)*BLOCK,z=Math.floor(i/GRID)*BLOCK;
-      for(let v=z;v<z+BLOCK;v++) for(let u=x;u<x+BLOCK;u++) this.route(u,v,p,water);
+    for(let i=0;i<this.count;i++) {
+      const k=this.starts[i]!;
+      this.reroute[k]=0;
+      this.route(k&255,k>>8,p,water);
     }
+    if(this.count<this.starts.length)
+      for(let i=0;i<this.count;i++) this.trace(this.starts[i]!);
+    this.count=0;
     for(let i=0;i<flags.length;i++) {
       if(!flags[i]) continue;
       flags[i]=0;
@@ -109,6 +135,8 @@ export class LivingRunoff {
       for(let v=z;v<z+BLOCK;v++) {
         for(let u=x;u<x+BLOCK;u++) {
           const k=cell(u,v);
+          if(!this.repaint[k]) continue;
+          this.repaint[k]=0;
           if (water[k] || !land(p.types[k]!)) continue;
           this.water=this.rock=0;
           this.gather(u,v,REACH,1);

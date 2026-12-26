@@ -803,11 +803,7 @@
         use crate::level_definition::LevelObjectiveConditionAccess;
         use sim_definition::adapter::{build_level_definition, objective_definition, stable_objective_id};
 
-        let package = std::env::var_os("MC_CREATURE23_LEVEL18_PACKAGE").map_or_else(
-            || PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .join("../../private/generated/all-spells-20261104-integration/current-owner-package/level18"),
-            PathBuf::from,
-        );
+        let package = crate::campaign::test_fixtures::level18_hunter_package();
         let campaign = CampaignSession::open(package, CampaignSelection::ordinary(18).unwrap())
             .expect("the unfiltered owner Level18 package opens");
         let definition = campaign.definition().clone();

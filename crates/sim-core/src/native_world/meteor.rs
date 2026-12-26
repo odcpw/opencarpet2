@@ -9,6 +9,31 @@ use crate::{FlightWorld, Position, move_entity};
 #[cfg(test)]
 mod tests;
 
+impl EntitySnapshot {
+    /// The duration survives caster power modifiers. Water ends the
+    /// projectile without creating a damaging ground pulse.
+    #[must_use]
+    pub fn meteor_visual(&self) -> (u8, u16) {
+        let duration = match (self.class, self.model) {
+            (9, 3) => i32::from(self.record[74]),
+            (10, 17) => self.max_life,
+            _ => return (0, 0),
+        };
+        let Some(tier) = RULES.tiers
+            .iter()
+            .position(|rule| i32::from(rule.impact_duration) == duration)
+        else {
+            return (0, 0);
+        };
+        let width = if self.class == 10 {
+            crate::world::effects::meteor_peak_width(RULES.tiers[tier].impact_duration)
+        } else {
+            0
+        };
+        ((tier + 1) as u8, width)
+    }
+}
+
 const PARTICLE: u16 = 76;
 
 pub(crate) use crate::spell_activation::{

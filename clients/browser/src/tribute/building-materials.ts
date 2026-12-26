@@ -27,6 +27,7 @@ export function openings(biome: BiomeId, tile: number): readonly Opening[] {
 // Impacts advance the shuttered wall (26) through the three native
 // material states. Derive wear from the published tile even on save reload.
 export const wallDamage = (tile:number) => tile>=10 && tile<=12 ? tile-9 : 0;
+export const masonry = (tile: number) => tile===8 || tile===9 || wallDamage(tile)>0 || (tile>=21 && tile<=27);
 const LAYERS = 9;
 const WIDTH = 256, HEIGHT = 512, AREA = WIDTH * HEIGHT;
 const fract = (x: number) => x-Math.floor(x);

@@ -226,3 +226,50 @@ test('tile culling retains rotated roof edges and restores all off-camera caster
   assert.equal(roofs.mesh.geometry.instanceCount,3);
   roofs.dispose();
 });
+
+test('a quake across two publications leaves one ruin until the site is rebuilt', () => {
+  const arch=new LivingArchitecture('day',[
+    [[0,1],[1,1],[0,0],[1,0]], [[0,0],[1,0],[0,1],[1,1]],
+    [[0,0],[0,1],[1,0],[1,1]], [[0,1],[0,0],[1,1],[1,0]],
+  ],{});
+  const eye=new Vector3(1,25,1),p=terrain(),half=terrain(),gone=terrain();
+  const at=(x:number,z:number)=>(x&255)|((z&255)<<8);
+  for(let z=-1;z<=2;z++)for(let x=-1;x<=2;x++){
+    const i=at(x,z),side=x<0||x===2,end=z<0||z===2;
+    p.types[i]=side&&end?27:side||end?25:22;
+    p.angles[i]=(z<0?1:x<0?2:x===2?3:0)<<4;
+    p.heights[i]=x>=0&&z>=0?(x===1&&z===1?42:36):6;
+    if(x>=1){
+      half.types[i]=p.types[i]!;
+      half.heights[i]=p.heights[i]!;
+      half.angles[i]=p.angles[i]!;
+    }
+  }
+  const publish=(old:typeof p,next:typeof p)=>{
+    for(let z=-1;z<=2;z++)for(let x=-1;x<=2;x++){
+      const i=at(x,z);
+      if(old.types[i]!==next.types[i])arch.change(i,old,next);
+    }
+    arch.update(.04,eye,next);
+  };
+  arch.update(.04,eye,p);
+  arch.houses.impact('quake',2,2);
+  publish(p,half);
+  assert.ok(arch.houses.skins.visible);
+  publish(half,gone);
+  const pose=new Matrix4();
+  let spansSeam=false;
+  for(let i=0;i<arch.houses.skins.count;i++){
+    arch.houses.skins.getMatrixAt(i,pose);
+    assert.ok(pose.determinant()>0);
+    assert.ok(Math.abs(pose.elements[12]!)<20);
+    if(pose.elements[12]!<0)spansSeam=true;
+  }
+  assert.ok(spansSeam);
+  for(let i=0;i<70;i++)arch.update(.08,eye,gone);
+  assert.ok(arch.houses.pieces.visible);
+  assert.equal(arch.houses.skins.visible,false);
+  publish(gone,p);
+  assert.equal(arch.houses.pieces.visible,false);
+  arch.dispose();
+});

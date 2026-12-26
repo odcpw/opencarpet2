@@ -1636,12 +1636,16 @@ pub(super) mod tests {
 
     #[test]
     fn authored_steal_mana_pickup_and_public_hand_reach_real_nyphur() {
-        use crate::campaign::{CampaignSession, spec::CampaignSelection};
+        use crate::campaign::{
+            CampaignSession, spec::CampaignSelection, test_fixtures::ordinary_package,
+        };
         use crate::combat::actors::PlayerEffectLane;
-        let packages = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../private/generated/mc-bhq6-ordinary-20261025-zclu5fjj");
-        let mut source = CampaignSession::open(packages.join("level16"),
-            CampaignSelection::ordinary(16).unwrap()).expect("unfiltered Level 16 opens");
+
+        let mut source = CampaignSession::open(
+            ordinary_package(16),
+            CampaignSelection::ordinary(16).unwrap(),
+        )
+        .expect("unfiltered Level 16 opens");
         let source_player = source.simulation().state.entity_index;
         let pickup = source.simulation().session.state.live.arena.entities.iter()
             .find(|row| row.active && (row.class, row.model, row.action) == (15, 13, 41))
@@ -1665,8 +1669,9 @@ pub(super) mod tests {
         for tier in 0_u8..=2 {
             // The acquired inventory is carried into a real rival mission;
             // destination, resources, and combat positions are test controls.
-            let mut campaign = CampaignSession::open(packages.join("level2"), CampaignSelection::LEVEL2)
-                .expect("unfiltered Level 2 opens");
+            let mut campaign =
+                CampaignSession::open(ordinary_package(2), CampaignSelection::LEVEL2)
+                    .expect("unfiltered Level 2 opens");
             assert_eq!(campaign.rebuild_for_spell_carry(&learned, Some(13)).unwrap(), Some(13));
             let simulation = campaign.simulation_mut();
             let caster = simulation.state.entity_index;

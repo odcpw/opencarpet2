@@ -342,7 +342,10 @@ let ambience = tributeRequested ? new LivingAmbience() : undefined;
 const gameplayAudio = new OriginalGameplayAudio(API, row => {
   void post('/control', { action: 'audio_complete', generation: row.generation,
     voice: row.voice, event_sequence: row.sequence }).catch(error => console.error('Gameplay voice completion:', error));
-}, undefined, flightMix?.output, () => ambience?.stop(), gameRequest);
+}, undefined, flightMix?.output, () => {
+  ambience?.stop();
+  if(display instanceof TributeWorldRenderer)display.spellAudio(null);
+}, gameRequest);
 let cachedMissions: ConsoleMissionEntry[] = [];
 const pingAliases = { escort: 'escort', gather: 'gather_mana', attack: 'attack_target', defend: 'defend_castle' } as const;
 const aiCommands = ['bug', 'feedback', 'aspect wide', 'aspect 4:3', 'scale auto', 'scale 1', 'scale 1.5', 'scale 2', 'status', 'ai_status', ...Object.keys(pingAliases).map(order => `ping ${order}`)];
@@ -1138,6 +1141,7 @@ interface BridgeState extends OriginalHudState {
   minimap_visible?: boolean;
   source_player_names_visible?: boolean;
   spell_visuals?: number[]; spell_viewer?: number;
+  recent_meteor_hits?: number[];
   wizard_entities?: { source_slot: number; entity: number; is_ai: boolean; life: number | null; max_life: number | null }[];
   sound_enabled?: boolean;
   sound_volume?: number;
@@ -2080,6 +2084,15 @@ async function pollFrame(forceNative = false): Promise<void> {
         if (!Array.isArray(samples) || samples.length>4096*8 || samples.length%8 ||
           samples.some(n=>!Number.isInteger(n)||n<0||n>65535)) throw Error('Invalid spell samples');
         worldFrame.spellVisuals=samples;
+        const water = state.recent_meteor_hits;
+        if (water !== undefined) {
+          if (!Array.isArray(water) || water.length > 4096*6 || water.length%6 ||
+              water.some(n => !Number.isInteger(n) || n < 0 || n > 65535)) throw Error('Invalid Meteor contacts');
+          worldFrame.recentMeteorHits = water;
+        }
+        if(state.hud)worldFrame.windHands=[state.hud.left,state.hud.right];
+        worldFrame.viewerMana=source.player_vitals.mana;
+        if(state.wizard_entities)worldFrame.visibleWizards=state.wizard_entities;
         worldFrame.spellViewer=state.spell_viewer ??
           state.wizard_entities?.find(w=>w.source_slot===(state.hud?.local_player_slot??0))?.entity ?? 0;
       }
@@ -2120,8 +2133,12 @@ async function pollFrame(forceNative = false): Promise<void> {
       if (ambience && display instanceof TributeWorldRenderer) {
         const output=gameplayAudio.effectsBus();
         if (output && audioReady && playing && state.sound_enabled && !state.paused && state.sound_volume) {
+          display.spellAudio(output);
           ambience.update(output,display.liquidCells(),source.source_camera_pose,display.getState().biome==='cave');
-        } else ambience.stop();
+        } else {
+          display.spellAudio(null);
+          ambience.stop();
+        }
       }
       if (state.minimap && state.minimap_visible !== false) hudState.minimap = { ...state.minimap, terrain: display.minimap(source.source_camera_pose) };
       else hudState.minimap = undefined;

@@ -1,3 +1,5 @@
+import { chargeGlsl } from './charged-water';
+import { waterImpulseGlsl, type ImpactWater } from './impact-water';
 import { flowingLavaGlsl, lavaSkin, lavaVertex } from './lava-surface';
 import { swellGeometry, swellVertex } from './living-swell';
 import { cloudShadow } from './cloud-volume';
@@ -97,6 +99,7 @@ export function createTributeWater(
   caveLighting?: CaveLightField,
   windowLights?: WindowLights,
   living = true,
+  sea?: ImpactWater,
 ): {
   breakers?: BreakerFoam;
   mesh: THREE.Mesh;
@@ -141,14 +144,17 @@ export function createTributeWater(
   const breakers = living && !initial.isCave ? new BreakerFoam() : undefined;
   const uniforms = {
     ...breakers?.uniforms,
+    ...sea?.uniforms,
     weather: terrain.material.uniforms.weather ?? {value:null},
     cloudTravel: terrain.material.uniforms.cloudTravel ?? {value:new THREE.Vector2()},
     cloudDensity: terrain.material.uniforms.cloudDensity ?? {value:0},
     // Shared with WindField on the CPU. The shader receives the integrated phases.
+    whirl:{value:[new THREE.Vector4(0,0,0,0),new THREE.Vector4(0,0,0,0)]},
     pulseCount: { value: 0 },
     pulses: { value: Array.from({length:3},()=>new THREE.Vector4()) },
     carpet: { value: new THREE.Vector4(0,0,0,0) },
     slip: { value: new THREE.Vector4(1,0,0,0) },
+    spiralTime:{value:0},
     ...wind,
     shore: { value: shoreTexture },
     landscape: terrain.material.uniforms.landscape!,
@@ -190,6 +196,7 @@ export function createTributeWater(
       uniform mat4 reflectionMatrix;
       #ifdef OCEAN_SWELL
         ${swellVertex}
+        ${waterImpulseGlsl}
         ${breakerContactGlsl}
         ${slipstreamGlsl}
         ${cloudShadow}
@@ -209,6 +216,13 @@ export function createTributeWater(
           cloudShade=bankShadow(sunDir,world.xz);
           vec3 wake=downwash(world.xyz);
           world.y+=.077*wake.z-.038*dot(wake.xy,wake.xy);
+          // Swell, downwash and impact troughs can coincide. Keep their
+          // combined surface above the zero-height sea bed.
+          if(whirl[0].w>0.){
+            float e=circulating(world.xyz).z;
+            world.y+=.94*e*e*e;
+          }
+          world.y=max(.035, world.y+impactAt(world.xz).x);
           churn=max(surfaceContact(world.xz),wake.z);
         #elif defined(CAVE_LIGHTING) && defined(LIVING_WORLD)
           displaceLava(world.xyz,length(position.xz));
@@ -231,6 +245,10 @@ export function createTributeWater(
       }`,
     fragmentShader: `
       #ifdef OCEAN_SWELL
+        ${waterImpulseGlsl}
+        uniform vec4 whirl[2];
+        uniform float spiralTime;
+        ${chargeGlsl}
         varying vec3 waveShape;
         varying float churn,cloudShade;
         uniform mat4 reflectionMatrix;
@@ -321,7 +339,9 @@ export function createTributeWater(
           vec4 wavelet=textureGrad(ripples,grain,little*cellDx,little*cellDy);
           float pixel=4.*sqrt(max(dot(cellDx,cellDx),dot(cellDy,cellDy)));
           float resolved=1.-smoothstep(.026,.32,pixel);
-          slopes+=waveShape.xy+(.23+.47*churn)*(capillary.xy-.5)+.19*resolved*(wavelet.xy-.5);
+          vec4 splash=impactAt(waterPosition.xz);
+          float aerated=max(churn,min(1.,splash.w));
+          slopes+=waveShape.xy+splash.yz+(.23+.47*aerated)*(capillary.xy-.5)+.19*resolved*(wavelet.xy-.5);
         #endif
         vec3 n = normalize(vec3(-slopes.x * mix(1.0, 0.42, isCave), 1.0, -slopes.y * mix(1.0, 0.42, isCave)));
 
@@ -500,13 +520,17 @@ export function createTributeWater(
         }
         #endif
         #ifdef OCEAN_SWELL
-          if(churn>.005) {
+          if(aerated>.005) {
             vec2 uvWash=waterPosition.xz*.25+.12*chop.rg+.035*wavelet.rg-time*vec2(.019,.031);
             vec4 streak=textureGrad(erosion,uvWash,cellDx,cellDy);
             vec4 speck=textureGrad(erosion,uvWash*3.7+streak.ba*.09,cellDx*3.7,cellDy*3.7);
             float froth=smoothstep(.32,.73,streak.a+.34*(speck.b-.5)+.37*(chop.b-.5));
             float webs=1.-smoothstep(.01,.135,abs(streak.r+.26*speck.r-.47));
-            foam+=churn*churn*(.07+.38*webs+.51*froth)*(.34+.57*speck.a+.36*capillary.b);
+            foam+=aerated*aerated*(.07+.38*webs+.51*froth)*(.34+.57*speck.a+.36*capillary.b);
+            // Breaking impact crests entrain air even under moonlight.
+            float whitecap=smoothstep(.06,.85,splash.w+.09*(chop.b-.5));
+            col=mix(col,mix(foamColor,vec3(.72,.86,.94),.58),
+                    whitecap*(.14+.34*webs+.29*froth)*(.58+.84*speck.a));
           }
         #endif
         col = mix(col, mix(foamColor, vec3(0.87, 0.97, 0.94), day * 0.60), clamp(foam, 0.0, 0.78));
@@ -517,6 +541,23 @@ export function createTributeWater(
         #endif
         col += localLight * (0.58 + 0.72 * chop.b + 0.9 * abs(n.x));
 
+        #ifdef OCEAN_SWELL
+          if(whirl[0].w>0.)for(int j=0;j<2;j++){
+            vec4 v=whirl[j];
+            if(v.w<=0.)break;
+            vec2 d=mod(waterPosition.xz-v.xz+512.,1024.)-512.;
+            float r=length(d);
+            if(r>10.)continue;
+            float phase=atan(d.y,d.x+.00001)*4.+r*2.9+spiralTime*9.+dot(n.xz,vec2(4.,2.));
+            float crest=smoothstep(-.28,.96,sin(phase)+.42*sin(phase*3.));
+            float surf=(1.-smoothstep(1.,9.,r))*v.w;
+            col=mix(col,vec3(.64,.88,.97),min(.87,surf*(.19+.67*crest)));
+          }
+          if(currentA.w+currentB.w>0.){
+            col+=surfaceArc(currentA,0.,waterPosition.xz,n,aerated)
+                +surfaceArc(currentB,.5,waterPosition.xz,n,aerated);
+          }
+        #endif
         float fogDepth = dist * fogDensity;
         #ifdef CAVE_LIGHTING
           vec3 lava = moltenLava(waterPosition.xz, depth);
@@ -592,6 +633,7 @@ export function createTributeWater(
     shoreTexture.needsUpdate = true;
     mesh.visible = mask.some(tile => tile !== 0);
     maskVersion = waterMask.version;
+    sea?.refresh(mask);
   };
   updateShore();
 

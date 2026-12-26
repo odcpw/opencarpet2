@@ -292,6 +292,27 @@ fn word(source: &EntitySnapshot, offset: usize) -> i16 {
     i16::from_le_bytes([source.record[offset], source.record[offset + 1]])
 }
 
+fn meteor_half_width(phase: i32) -> i16 {
+    let product = 768_i32.wrapping_mul(phase);
+    ((product - (product >> 31) * 5) >> 2) as i16
+}
+
+fn next_meteor_phase(phase: i32) -> i32 {
+    phase.wrapping_add(2) % 11
+}
+
+/// Sample the same sequence as the live controller, without advancing it.
+/// A presentation frame can skip the largest pulse or even the whole tail.
+pub(crate) fn meteor_peak_width(duration: u8) -> u16 {
+    let mut peak = 0;
+    let mut phase = 0;
+    for _ in 0..duration {
+        peak = peak.max(meteor_half_width(phase));
+        phase = next_meteor_phase(phase);
+    }
+    peak as u16
+}
+
 fn write_word(source: &mut EntitySnapshot, offset: usize, value: i16) {
     source.record[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
 }
@@ -1069,8 +1090,7 @@ where
                     source.set_control_flags(source.control_flags | 0x10002);
                     visit.sounds.push(30);
                 }
-                let product = 768_i32.wrapping_mul(source.source_dword_10());
-                let width = ((product - (product >> 31) * 5) >> 2) as i16;
+                let width = meteor_half_width(source.source_dword_10());
                 write_word(&mut source, 88, width);
                 write_word(&mut source, 90, width);
                 write_word(&mut source, 92, 512);
@@ -1121,7 +1141,7 @@ where
                         }
                     }
                 }
-                source.set_source_dword_10(source.source_dword_10().wrapping_add(2) % 11);
+                source.set_source_dword_10(next_meteor_phase(source.source_dword_10()));
             }
         }
         18 => step_eruption(arena, terrain, particles, state, &mut source)?,

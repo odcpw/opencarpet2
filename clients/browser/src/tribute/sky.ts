@@ -10,6 +10,7 @@ const MOTE_BOX_WIDTH = 64;
 const MOTE_BOX_HEIGHT = 32;
 
 export interface TributeSky {
+  discharge: THREE.Vector4;
   mesh: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>;
   dispose(): void;
   update(timeSec: number, cameraPos: THREE.Vector3, palette: BiomePalette, wind?: WindField): void;
@@ -154,6 +155,7 @@ export function createTributeSky(initial: BiomePalette, voxel = false, weather?:
     horizon: { value: new THREE.Vector3() },
     hazeTint: { value: new THREE.Vector3() },
     fogColor: { value: new THREE.Color() },
+    discharge: { value:new THREE.Vector4(0,0,0,0) },
     cloudTint: { value: new THREE.Vector3() },
     sunColor: { value: new THREE.Vector3() },
     sunDir: { value: new THREE.Vector3() },
@@ -184,6 +186,7 @@ export function createTributeSky(initial: BiomePalette, voxel = false, weather?:
     fragmentShader: `
       uniform sampler2D noiseTile;
       uniform float time, starStrength, moonCrescent, fireNight, isCave, sunGlow, cloudDensity;
+      uniform vec4 discharge;
       uniform vec3 zenith, horizon, hazeTint, fogColor, cloudTint, sunColor, sunDir, moonCutDir;
       uniform vec2 cirrusOffset, cumulusOffset;
       varying vec3 ray;
@@ -287,6 +290,10 @@ export function createTributeSky(initial: BiomePalette, voxel = false, weather?:
           float rim = (1.0 - depth) * clamp(0.43 + towardLight * 2.0, 0.0, 1.0);
           vec3 cloud = cloudTint * (0.67 + depth * 0.24);
           cloud += cloudLight * sunColor * (rim * (0.13 + silverLight * 0.64) + mie * 0.4) * (0.65 + sunGlow * 0.35);
+          if(discharge.w>0.){
+            float lobe=exp2(-8.*max(0.,1.-dot(d,discharge.xyz)));
+            cloud+=vec3(.31,.43,.83)*discharge.w*lobe*(.44+rim+.45*(1.-depth));
+          }
           col = mix(col, cloud, cumulus * smoothstep(0.025, 0.28, h) * 0.94);
         }
         #endif
@@ -348,6 +355,7 @@ export function createTributeSky(initial: BiomePalette, voxel = false, weather?:
   update(0, mesh.position, initial);
   return {
     mesh,
+    discharge:uniforms.discharge.value,
     update,
     dispose() {
       noiseTile.dispose();

@@ -7,7 +7,7 @@ import { realmGround, realmGroundGlsl } from './realm-ground';
 import { pastureGlsl } from './living-habitat';
 import { bedrockGlsl, openTerrain } from './living-bedrock';
 import { ScorchGrid, scorchGridGlsl } from './living-scorch';
-import { cragGeometry, reliefGlsl, type RockRelief } from './living-relief';
+import { cragGeometry, ReliefBuffer, reliefGlsl, type RockRelief } from './living-relief';
 import { cloudShadow } from './cloud-volume';
 import { shoreLightGlsl } from './shore-light';
 import * as THREE from 'three';
@@ -18,7 +18,7 @@ import { LivingLight } from './living-light';
 import { landscapeField, surfaceField } from './surface-field';
 import { assetBytes, wrappedDelta, type TerrainPlanes, type WorldAssetManifest } from '../original-world-data';
 import { sourceWaterAt, sourceWaterTypes } from '../modern-terrain';
-import { EXCAVATED_ROCK, PROJECTED_ROCK, inTerrainPatch, sourceChunkData, voxelChunkData, type TerrainPatchBounds } from './voxel-terrain';
+import { EXCAVATED_ROCK, PROJECTED_ROCK, inTerrainPatch, smoothChunk, sourceChunkData, voxelChunkData, type TerrainPatchBounds } from './voxel-terrain';
 import { sourceMaterialAtlas, tributeStudyParameters, type TributeStudyParameter } from './source-material';
 import { nativeTerrainData } from './native-terrain';
 import { CEILING_MASK_OFFSET, DAMAGE_GRID, craterCharGlsl, voxelDamageMasks, type VoxelDamageMask } from './voxel-damage';
@@ -104,6 +104,10 @@ interface TerrainChunk {
   nearGeometry?: THREE.BufferGeometry;
   farGeometry?: THREE.BufferGeometry;
   reliefReady?: boolean;
+  retained?: ReliefBuffer;
+  hasRoof?: boolean;
+  edited?: boolean;
+  reliefFocus?: {x:number;z:number};
   surface?: THREE.Material;
   groups?: THREE.Material[];
   near?: boolean;
@@ -162,6 +166,7 @@ export class TributeTerrain {
   private readonly shadeTexture = new THREE.DataTexture(this.shadeData, SIDE, SIDE, THREE.RedFormat);
   private sourcePalette?: THREE.DataTexture;
   private readonly normals?: Float32Array;
+  onDeform?: (old:TerrainPlanes,next:TerrainPlanes,indices:Uint16Array,count:number)=>void;
   private readonly changedCells = new Uint16Array(SIDE * SIDE);
 
   constructor(initial: BiomePalette, assets: TerrainAssets) {
@@ -392,6 +397,7 @@ export class TributeTerrain {
           #endif
         #endif
         varying vec2 vTileUv;
+        uniform vec4 stormShadow;
         uniform vec3 sunDir, sunColor, hemiSky, hemiGround;
         uniform vec3 fogColor, eye;
         uniform float fogDensity, isCave, highQuality;
@@ -1269,6 +1275,11 @@ export class TributeTerrain {
           lit = mix(lit, fogColor, lowMist);
           float shaft = pow(max(dot(normalize(vWorldPos-eye), sunDir),0.0), 32.0) * (1.0-exp(-dist*.01));
           lit += sunColor * shaft * shaftStrength * .045;
+          if(stormShadow.w>0.){
+            vec2 d=mod(vWorldPos.xz-stormShadow.xz+512.,1024.)-512.;
+            vec2 lean=1.9*sunDir.xz;
+            lit*=1.-.31*stormShadow.w*(1.-smoothstep(1.,7.5,length(d+lean)));
+          }
           gl_FragColor = vec4(lit, 1.0);
         }`,
     });
@@ -1315,10 +1326,17 @@ export class TributeTerrain {
   // 16-bit address covers the whole torus, including the wrapped corner.
   private changes(p: TerrainPlanes, old: TerrainPlanes): number {
     let count = 0;
-    for (let i = 0; i < SIDE * SIDE; i++) {
-      if (p.heights[i] !== old.heights[i] || p.types[i] !== old.types[i] ||
-          p.angles[i] !== old.angles[i] || p.secondary[i] !== old.secondary[i]) {
-        this.changedCells[count++] = i;
+    // Published planes are generally aligned. Reject four unchanged samples
+    // per load, still accepting unaligned subviews from custom worlds.
+    const word = (a: Uint8Array) => a.byteOffset % 4 ? null :
+      new Uint32Array(a.buffer, a.byteOffset, SIDE * SIDE / 4);
+    const h=word(p.heights), t=word(p.types), a=word(p.angles), r=word(p.secondary);
+    const oh=word(old.heights)!, ot=word(old.types)!, oa=word(old.angles)!, or=word(old.secondary)!;
+    for (let k=0;k<SIDE*SIDE/4;k++) {
+      if (h && t && a && r && h[k]===oh[k] && t[k]===ot[k] && a[k]===oa[k] && r[k]===or[k]) continue;
+      for (let i=k*4;i<k*4+4;i++) {
+        if (p.heights[i]!==old.heights[i] || p.types[i]!==old.types[i] ||
+            p.angles[i]!==old.angles[i] || p.secondary[i]!==old.secondary[i]) this.changedCells[count++]=i;
       }
     }
     return count;
@@ -1394,6 +1412,7 @@ export class TributeTerrain {
       if (this.waterData[i] !== water) waterDirty = true;
       this.waterData[i] = water;
     }
+    if(old && heightDirty)this.onDeform?.(old,planes,this.changedCells,count);
     this.light?.update(planes, this.waterData);
     this.runoff?.update(planes,this.waterData);
     if (heightDirty) this.heightTexture.needsUpdate = true;
@@ -1617,15 +1636,17 @@ export class TributeTerrain {
     geometry.setAttribute('wallAxes', new THREE.BufferAttribute(axes, 4));
   }
 
-  private nativeGeometry(data: ReturnType<typeof voxelChunkData>, walls = true): THREE.BufferGeometry {
+  private nativeGeometry(data: ReturnType<typeof voxelChunkData | typeof smoothChunk>, walls = true): THREE.BufferGeometry {
     const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(data.positions, 3));
-    geometry.setAttribute('normal', new THREE.Float32BufferAttribute(data.normals, 3));
-    geometry.setAttribute('mapUv', new THREE.Float32BufferAttribute(data.mapUvs, 2));
-    geometry.setAttribute('tileUv', new THREE.Float32BufferAttribute(data.tileUvs, 2));
-    geometry.setAttribute('rock', new THREE.Float32BufferAttribute(data.rock, 1));
+    const attribute=(values:number[]|Float32Array,size:number)=>new THREE.BufferAttribute(
+      values instanceof Float32Array ? values : new Float32Array(values),size);
+    geometry.setAttribute('position', attribute(data.positions, 3));
+    geometry.setAttribute('normal', attribute(data.normals, 3));
+    geometry.setAttribute('mapUv', attribute(data.mapUvs, 2));
+    geometry.setAttribute('tileUv', attribute(data.tileUvs, 2));
+    geometry.setAttribute('rock', attribute(data.rock, 1));
     if(this.normals) geometry.setAttribute('crag',new THREE.BufferAttribute(new Float32Array(data.rock.length),1));
-    geometry.setIndex(data.indices);
+    geometry.setIndex(data.indices instanceof Uint16Array ? new THREE.BufferAttribute(data.indices,1) : data.indices);
     if (walls) this.bindWallAxes(geometry);
     geometry.computeBoundingSphere();
     return geometry;
@@ -1662,9 +1683,50 @@ export class TributeTerrain {
     for (let i = 0; i < this.chunks.length; i++) if (dirty[i]) this.rebuildChunk(i, this.lastPlanes);
   }
 
+  // Keep at most four nearby chunks ready for abrupt masonry loss. A
+  // prepared buffer is not displayed until an edit actually needs it.
+  private retainedCount=0;
+  private revised=false;
+  private candidate?:TerrainChunk;
+
+  // The outdoor renderer calls this after submitting the visible frame.
+  // WebGL keeps using its compact path, including on an early impact.
+  prepareRelief():THREE.BufferGeometry|undefined {
+    const chunk=this.candidate;
+    this.candidate=undefined;
+    if(!chunk||!this.lastPlanes)return;
+    if(!chunk.retained){
+      chunk.retained=new ReliefBuffer();
+      this.retainedCount++;
+    }
+    cragGeometry(chunk.farGeometry!,chunk.cx,chunk.cz,this.lastPlanes,false,this.rockRelief,
+      chunk.reliefFocus,chunk.retained);
+    return chunk.retained.geometry;
+  }
+
+  private retireRelief(chunk:TerrainChunk){
+    if(!chunk.retained)return;
+    chunk.retained.geometry.dispose();
+    chunk.retained=undefined;
+    this.retainedCount--;
+  }
+
   private rebuildChunk(i: number, planes: TerrainPlanes): void {
     const chunk = this.chunks[i]!, terrain = this.sourceTerrain;
-    const source = sourceChunkData(chunk.cx, chunk.cz, planes, terrain, this.patch, 0, this.normals);
+    this.revised=true;
+    const keep=!!this.normals&&!this.patch&&!this.cave;
+    const spare=chunk.retained?.geometry;
+    if(chunk.retained&&(!keep||!chunk.retained.ready))this.retireRelief(chunk);
+    chunk.hasRoof=false;
+    if(keep)for(let row=0;row<16&&!chunk.hasRoof;row++){
+      const start=(chunk.cz*16+row)*SIDE+chunk.cx*16;
+      for(let at=start;at<start+16;at++)if(planes.types[at]===21||planes.types[at]===22){
+        chunk.hasRoof=true;break;
+      }
+    }
+    // A full smooth chunk always has exactly six vertices per cell.
+    const source = this.normals && !this.patch ? smoothChunk(chunk.cx,chunk.cz,planes,terrain,this.normals) :
+      sourceChunkData(chunk.cx, chunk.cz, planes, terrain, this.patch, 0, this.normals);
     chunk.surface=this.openMaterial && !this.patch && openTerrain(planes.types,chunk.cx,chunk.cz)
       ? this.openMaterial : this.material;
     chunk.mesh.material=chunk.surface;
@@ -1674,9 +1736,11 @@ export class TributeTerrain {
     const near = this.patch ? this.nativeGeometry(voxelChunkData(chunk.cx, chunk.cz, planes, terrain,
       this.patch, this.seamsEnabled)) : far;
     const oldNear = chunk.nearGeometry, oldFar = chunk.farGeometry, oldDisplayed = chunk.mesh.geometry;
+    chunk.edited=!!oldFar;
+    chunk.reliefFocus=undefined;
     chunk.nearGeometry = near; chunk.farGeometry = far; chunk.reliefReady=false;
     chunk.mesh.geometry = chunk.near === false ? far : near;
-    if (oldNear) oldNear.dispose();
+    if (oldNear && oldNear!==spare) oldNear.dispose();
     if (oldFar && oldFar !== oldNear) oldFar.dispose();
     if (!oldNear && !oldFar) oldDisplayed.dispose();
   }
@@ -1693,8 +1757,10 @@ export class TributeTerrain {
   }
 
   releaseChunkBuffers(): void {
+    this.candidate=undefined;
     for (const chunk of this.chunks) {
-      if (chunk.nearGeometry) chunk.nearGeometry.dispose();
+      if (chunk.nearGeometry!==chunk.retained?.geometry) chunk.nearGeometry?.dispose();
+      this.retireRelief(chunk);
       if (chunk.farGeometry !== chunk.nearGeometry) chunk.farGeometry?.dispose();
       if (!chunk.nearGeometry && !chunk.farGeometry) chunk.mesh.geometry.dispose();
       chunk.ceiling?.geometry.dispose();
@@ -1749,6 +1815,9 @@ export class TributeTerrain {
       this.scorchGrid.update(s.scorchCount.value,s.scorchCenters.value,s.scorchRadii.value);
     }
     this.material.uniforms.weatherTime!.value = seconds;
+    let prepare:TerrainChunk|undefined,closest=Infinity;
+    const quiet=!this.revised&&dt>0&&dt<.026;
+    this.revised=false;
     for (const chunk of this.chunks) {
       const wx = chunk.cx * CHUNK * CELL;
       const wz = chunk.cz * CHUNK * CELL;
@@ -1763,18 +1832,41 @@ export class TributeTerrain {
         const distance = Math.hypot(dx, dz);
         chunk.mesh.visible = this.cave || !!this.normals || distance < 430;
         const relief=!!this.normals && !this.patch;
-        const near=distance<(relief?100:quality==='laptop'?60:128);
+        // The relief shader fades completely at 52. Use the nearest
+        // point of this chunk, including a margin for displaced vertices.
+        const near=relief ? Math.hypot(Math.max(0,Math.abs(dx)-halfSpan),
+          Math.max(0,Math.abs(dz)-halfSpan))<54 : distance<(quality==='laptop'?60:128);
         // At the switching distance the closest corner is already beyond
         // the fade. Cache a small extra ring so turns don't churn buffers.
+        const focus=chunk.reliefFocus;
+        // Promote an edited chunk to full cached relief once the eye
+        // leaves its guard band. No repeated rebuilds on normal flight.
+        if(near && focus && (halfSpan-dx-focus.x)**2+(halfSpan-dz-focus.z)**2>11*11) {
+          if(chunk.nearGeometry!==chunk.farGeometry&&chunk.nearGeometry!==chunk.retained?.geometry) chunk.nearGeometry.dispose();
+          if(chunk.retained&&!chunk.retained.ready)this.retireRelief(chunk);
+          chunk.nearGeometry=chunk.farGeometry;
+          chunk.reliefReady=false;
+          chunk.reliefFocus=undefined;
+        }
         if(relief && near && !chunk.reliefReady && this.lastPlanes) {
-          chunk.nearGeometry=cragGeometry(chunk.farGeometry,chunk.cx,chunk.cz,this.lastPlanes,this.cave,this.rockRelief);
+          chunk.reliefFocus=chunk.edited ? {x:halfSpan-dx,z:halfSpan-dz} : undefined;
+          chunk.edited=false;
+          chunk.nearGeometry=cragGeometry(chunk.farGeometry,chunk.cx,chunk.cz,this.lastPlanes,this.cave,this.rockRelief,
+            chunk.reliefFocus,chunk.retained?.ready?chunk.retained:undefined);
           if (chunk.surface !== this.openMaterial) this.bindWallAxes(chunk.nearGeometry);
           chunk.reliefReady=true;
           chunk.near=undefined;
         } else if(relief && distance>138 && chunk.reliefReady) {
-          if(chunk.nearGeometry!==chunk.farGeometry) chunk.nearGeometry.dispose();
+          if(chunk.nearGeometry!==chunk.farGeometry&&chunk.nearGeometry!==chunk.retained?.geometry) chunk.nearGeometry.dispose();
           chunk.nearGeometry=chunk.farGeometry;
           chunk.reliefReady=false;
+          chunk.reliefFocus=undefined;
+        }
+        if(!near&&chunk.retained&&chunk.nearGeometry!==chunk.retained.geometry)
+          this.retireRelief(chunk);
+        if(quiet&&near&&chunk.hasRoof&&chunk.reliefReady&&!chunk.retained?.ready&&
+           (chunk.retained||this.retainedCount<4)&&distance<closest){
+          prepare=chunk;closest=distance;
         }
         if (chunk.near !== near) {
           chunk.near = near;
@@ -1784,6 +1876,8 @@ export class TributeTerrain {
         }
       }
     }
+
+    this.candidate=prepare;
 
     const u = this.material.uniforms;
     u.eye!.value.copy(eye);

@@ -75,6 +75,7 @@ export class OriginalLocalRuntime {
   }
 
   private publishPacket(packet: ArrayBuffer | null): void {
+    if (!packet) this.waterContacts.clear();
     this.packet = packet;
     const wake = this.wakeFrame;
     this.wakeFrame = undefined;
@@ -331,6 +332,38 @@ export class OriginalLocalRuntime {
     return rows;
   }
 
+  // Water ends a Meteor without a lasting damage controller. The local
+  // worker publishes every tick, but the next draw can skip the whole
+  // flight. Preserve just the confirmed water contacts for four ticks.
+  private readonly waterContacts = new Map<number, { tick: bigint; sample: number[] }>();
+  private contactSession?: string;
+  private contactGeneration?: bigint;
+
+  private recentMeteorHits(rows: number[]): number[] | undefined {
+    const session = this.identity.session!.session_id;
+    const tick = this.tick;
+    if (session !== this.contactSession || this.generation !== this.contactGeneration) {
+      this.waterContacts.clear();
+      this.contactSession = session;
+      this.contactGeneration = this.generation;
+    }
+    for (let i = 0; i < rows.length; i += 8) {
+      if (rows[i + 2] !== 9 || rows[i + 3] !== 2) continue;
+      // The upper byte is the land pulse width. The zero-width water
+      // sample is emitted only for the flyer's own matching splash.
+      const strength = rows[i + 7]!;
+      if (strength < 1 || strength > 3) continue;
+      this.waterContacts.set(rows[i]!, { tick, sample: [rows[i]!, rows[i + 1]!, rows[i + 4]!, rows[i + 5]!, strength] });
+    }
+    let recent: number[] | undefined;
+    for (const [id, hit] of this.waterContacts) {
+      const age = tick - hit.tick;
+      if (age < 0n || age > 4n) this.waterContacts.delete(id);
+      else if (age > 0n) (recent ??= []).push(Number(age), ...hit.sample);
+    }
+    return recent;
+  }
+
   private spellVisuals(): number[] {
     const name='mc_native_campaign_spell_visuals_copy_v1', core=this.core;
     if (!core.has(name)) return [];
@@ -377,7 +410,8 @@ export class OriginalLocalRuntime {
     this.currentLife = observed.player_vitals.life;
     const preferences = this.identity.player_preferences?.preferences;
     const wizards = this.wizardEntities();
-    const state = encoder.encode(JSON.stringify({ spell_visuals: this.spellVisuals(),
+    const spells = this.spellVisuals();
+    const state = encoder.encode(JSON.stringify({ spell_visuals: spells, recent_meteor_hits: this.recentMeteorHits(spells),
       spell_viewer: wizards.find(w => w.source_slot === 0)?.entity, sequence: this.sequence, runtime_generation: this.outer.toString(),
       session_generation: this.generation.toString(), tick: this.tick.toString(), asset_revision: this.revision,
       input_ack: this.input.applied, flight_assistance_sequence: this.identity.player_preferences?.assistance_sequence ?? 0,

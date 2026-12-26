@@ -125,9 +125,10 @@ export class LivingMeadow {
           // the sun as a wave flattens the seed heads.
           float bend=.079*gust*(.43+.57*incident.r);
           float tip=p.y-root.y;
-          vec2 wash=downwash(root).xy;
+          float flatten;
+          vec2 wash=downwash(root,flatten).xy;
           p.xz+=(windDir*bend+.76*wash)*tip;
-          p.y-=.27*dot(wash,wash)*max(0.,tip);
+          p.y-=(.27*dot(wash,wash)+.55*flatten)*max(0.,tip);
           p.y-=.46*bend*bend*max(0.,tip);
           float rim=pow(max(0.,dot(normalize(root-eye),sunDir)),4.);
           vec3 light=vec3(.65,.71,.79)+vec3(.55,.41,.25)*rim;

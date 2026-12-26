@@ -133,13 +133,12 @@ fn public_meteor_feeds_configured_held_water(
 #[test]
 fn authored_meteor_pickup_and_public_hand_reach_scheduled_impact_and_damage() {
     use crate::PlayerCommand;
-    use crate::campaign::{CampaignSession, spec::CampaignSelection};
+    use crate::campaign::{CampaignSession, spec::CampaignSelection, test_fixtures::ordinary_package};
     use crate::native_world::{Mc2DispatchEvent, area_damage, source_target};
 
-    let private = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../private");
     let source_package = std::env::var_os("MC_METEOR_LEVEL6_PACKAGE")
         .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| private.join("generated/mc-bhq6-ordinary-20261025-zclu5fjj/level6"));
+        .unwrap_or_else(|| ordinary_package(6));
     let mut source = CampaignSession::open(source_package, CampaignSelection::ordinary(6).unwrap())
         .expect("unfiltered Level6 owner campaign opens");
     let player = source.simulation().state.entity_index;
@@ -161,9 +160,8 @@ fn authored_meteor_pickup_and_public_hand_reach_scheduled_impact_and_damage() {
         .iter().enumerate().filter_map(|(family, holder)| (*holder != 0).then_some(family as u8))
         .collect::<Vec<_>>();
 
-    let packages = private.join("generated/ribbon-20261104-integration/group-zero-owner-package-v4");
     for tier in 0_u8..=2 {
-        let mut campaign = CampaignSession::open(packages.join("level2"), CampaignSelection::LEVEL2)
+        let mut campaign = CampaignSession::open(ordinary_package(2), CampaignSelection::LEVEL2)
             .expect("unfiltered Level2 target campaign opens");
         assert_eq!(campaign.rebuild_for_spell_carry(&learned, Some(9)).unwrap(), Some(9));
         let simulation = campaign.simulation_mut();
@@ -246,6 +244,8 @@ fn authored_meteor_pickup_and_public_hand_reach_scheduled_impact_and_damage() {
         let mut damage = false;
         let mut sound = [false; 2];
         let mut scratch_consumer = false;
+        let mut first_visual = None;
+        let mut peak_width = 0;
         let audio_start = simulation.effect_journal().cursor(0).next_sequence;
         area_damage::start_effect_damage_trace(target);
         for turn in 0..100 {
@@ -265,6 +265,10 @@ fn authored_meteor_pickup_and_public_hand_reach_scheduled_impact_and_damage() {
                 }
                 if (row.class, row.model, row.action) == (10, 17, 17) {
                     impact.get_or_insert((row.index, live.arena.slot_generation(row.index)));
+                    first_visual.get_or_insert_with(|| row.meteor_visual());
+                    let pulse = live.arena.objects.authored_model17.iter()
+                        .find(|s| s.active && s.source_entity_index == row.index).unwrap();
+                    peak_width = peak_width.max(pulse.shift_rot_x);
                     assert_eq!(row.subspell_index, rule.damage);
                 }
             }
@@ -335,6 +339,9 @@ fn authored_meteor_pickup_and_public_hand_reach_scheduled_impact_and_damage() {
             && receipt.hit_count.is_some_and(|hits| hits > 0));
         assert!(charged && presented && damage && impact_damage,
             "tier{tier}: charge={charged} sprite={presented} target={damage} pulse={impact_damage} flyer={flyer:?} impact={impact:?} receipts={receipts:?}");
+        assert!(peak_width > 0);
+        assert_eq!(first_visual, Some((tier + 1, peak_width as u16)),
+            "a renderer seeing only the first impact must still get the full live reach");
         assert!(tier != 0 || scratch_consumer, "actual public Meteor feeds the held-water consumer");
         assert!(simulation.shared_spells().spell_experience()[9] > xp_before, "Meteor damage awards XP");
         assert_eq!(hidden, [true; 2], "flyer and impact hide before reclaim");

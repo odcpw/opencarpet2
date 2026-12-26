@@ -53,14 +53,7 @@ pub(super) fn level_two_fixture_path() -> PathBuf {
 }
 
 fn level_two_campaign_fixture_path() -> PathBuf {
-    std::env::var_os("MC_CAMPAIGN_PACKAGE").map_or_else(
-        || {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(
-                "../../private/generated/mc-cf02-campaign-package-v2-b/qualified-level2",
-            )
-        },
-        PathBuf::from,
-    )
+    crate::campaign::test_fixtures::installed_level_two_package()
 }
 
 /// Open the production descriptor-backed fixture for gameplay tests that

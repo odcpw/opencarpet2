@@ -68,7 +68,8 @@ export function landscape(device, base) {
 // Each view owns its camera, depth resolve, atmosphere and colour output.
 // Share the immutable shader module and light map between views. A caller
 // presenting directly supplies a fresh texture view for every draw.
-export function lighting(device, land, shadow, module, airSize, steps, presentationFormat) {
+export function lighting(device, land, shadow, module, airSize, steps, presentationFormat, blastView,
+  upload = (buffer, values) => device.queue.writeBuffer(buffer, 0, values)) {
   const format = 'rgba8unorm';
   function stage(vertex, fragment, width, height, resources) {
     const present = vertex === 'worldPlane' && !!presentationFormat;
@@ -104,9 +105,9 @@ export function lighting(device, land, shadow, module, airSize, steps, presentat
   }
   const { width, height } = land.color;
   const camera = device.createBuffer({ size: 128, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-  const settings = device.createBuffer({ size: 128, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  const optics = new Float32Array(68);
+  const settings = device.createBuffer({ size: optics.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const matrices = new Float32Array(32);
-  const optics = new Float32Array(32);
   optics.set(steps, 20);
   const common = {
     0: { buffer: camera },
@@ -158,6 +159,7 @@ export function lighting(device, land, shadow, module, airSize, steps, presentat
     7: air.output.createView(),
     8: device.createSampler({ minFilter: 'linear', magFilter: 'linear', mipmapFilter: 'linear' }),
     9: device.createSampler(),
+    ...(blastView && { 10: blastView }),
   });
   return {
     world,
@@ -184,8 +186,17 @@ export function lighting(device, land, shadow, module, airSize, steps, presentat
       u.airDirect.value.toArray(optics, 16);
       optics[19] = u.sceneGain.value;
       u.spellLens?.value.toArray(optics, 28);
-      device.queue.writeBuffer(camera, 0, matrices);
-      device.queue.writeBuffer(settings, 0, optics);
+      optics[32] = u.spellPressure?.value ?? 0;
+      u.blastEast?.value.toArray(optics, 36);
+      u.blastSouth?.value.toArray(optics, 40);
+      upload(camera, matrices);
+      const paths = u.arcPath?.value;
+      if (paths) for (let i=0;i<4;i++) paths[i].toArray(optics,44+4*i);
+      else optics.fill(0,44);
+      const funnel=u.funnel?.value;
+      if(funnel){funnel[0].toArray(optics,60);funnel[1].toArray(optics,64);}
+      else optics.fill(0,60);
+      upload(settings, optics);
       resolve?.(enc);
       air.draw(enc);
       world.draw(enc, stamp, destination);

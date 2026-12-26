@@ -10,7 +10,13 @@ struct Optics {
   // Rounding here can move a nearest sample across a silhouette.
   steps: array<vec4f,2>,
   spellLens: vec4f,
+  spellPressure: f32,
+  blastEast: vec4f,
+  blastSouth: vec3f,
+  arcPath: array<vec4f,4>,
+  funnel: array<vec4f,2>,
 }
+@group(0) @binding(10) var blastMap: texture_2d<f32>;
 @group(0) @binding(4) var<uniform> optics: Optics;
 @group(0) @binding(5) var scene: texture_2d<f32>;
 @group(0) @binding(6) var depth: texture_depth_2d;
@@ -196,11 +202,62 @@ override present: bool = false;
 
 @fragment fn composite(in: Screen) -> @location(0) vec4f {
   var uv = in.ndc;
+  var scatter=0.;
+  if(optics.funnel[0].w>0.){
+    let p=eyePoint(uv,depthAt(uv));
+    let a=optics.funnel[0].xyz;
+    let v=optics.funnel[1].xyz-a;
+    let ray=normalize(p);
+    let axis=v-ray*dot(v,ray);
+    let t=clamp(-dot(axis,a)/max(.0001,dot(axis,axis)),0.,1.);
+    let q=a+t*v;
+    let z=dot(q,ray);
+    if(z>.45 && z<length(p)+.1){
+      let d=(ray*z-q).xy;
+      let r=length(ray*z-q)/(1.4+3.7*t*t);
+      let k=(1.-smoothstep(.35,2.3,r))*optics.funnel[0].w;
+      let wave=sin(41.*t+optics.funnel[1].w*9.+r*3.);
+      uv+=vec2f(-d.y,d.x)/max(.9,length(d))*k*(.0027+.0019*wave);
+    }
+  }
+  if (optics.arcPath[0].w+optics.arcPath[2].w>0.) {
+    let scenePoint=eyePoint(uv,depthAt(uv));
+    let ray=normalize(scenePoint);
+    for(var i=0;i<4;i+=2){
+      let a=optics.arcPath[i];
+      let b=optics.arcPath[i+1];
+      if(a.w<=0.){continue;}
+      let v=b.xyz-a.xyz;
+      let axis=v-ray*dot(v,ray);
+      let t=clamp(-dot(axis,a.xyz)/max(dot(axis,axis),.0001),0.,1.);
+      let q=a.xyz+v*t;
+      let distanceAlong=dot(q,ray);
+      if(distanceAlong<.75 || distanceAlong>length(scenePoint)+.15){continue;}
+      let delta=ray*distanceAlong-q;
+      let r=length(delta);
+      let noise=sin(t*48.+b.w*37.+r*6.);
+      let shock=1.-smoothstep(.0,1.05,abs(length(ray*max(0.,dot(ray,b.xyz))-b.xyz)-b.w*22.));
+      let wave=(1.-smoothstep(.14,1.67,r))*noise+.84*shock;
+      uv+=delta.xy/max(.51,r)*wave*(.0036*a.w);
+      scatter+=a.w*(.11*exp2(-.13*r*r)+.034*exp2(-.008*r*r));
+    }
+  }
   if (optics.spellLens.w>0.) {
-    let d=eyePoint(uv,depthAt(uv))-optics.spellLens.xyz;
-    let edge=length(d)-optics.spellLens.w;
-    let wave=(1.-smoothstep(0.,1.25,abs(edge)))*clamp(edge*3.,-1.,1.);
-    uv+=d.xy/max(1.,length(d))*.003*wave;
+    let p=eyePoint(uv,depthAt(uv));
+    var d=p-optics.spellLens.xyz;
+    let pressure=optics.spellPressure;
+    var delay=0.;
+    var strength=1.;
+    if (pressure>0.) {
+      d=p*clamp(dot(p,optics.spellLens.xyz)/max(.0001,dot(p,p)),0.,1.)-optics.spellLens.xyz;
+      let pos=(vec2f(dot(d,optics.blastEast.xyz),dot(d,optics.blastSouth))+32.5)/65.;
+      let path=textureSampleLevel(blastMap,linear,vec2f(pos.x,(pos.y+optics.blastEast.w)/3.),0.).rg;
+      delay=path.r*(255./8.);
+      strength=path.g;
+    }
+    let edge=length(d)+delay-optics.spellLens.w;
+    let wave=(1.-smoothstep(0.,1.25+pressure,abs(edge)))*clamp(edge*3.,-1.,1.);
+    uv+=d.xy/max(1.,length(d))*(.003+.011*pressure)*wave*strength;
   }
   var c = max(vec3f(0.), textureSampleLevel(scene,linear,uv,0.).rgb);
   let small = textureSampleLevel(scene,linear,uv,1.32).rgb;
@@ -213,6 +270,7 @@ override present: bool = false;
   let risk = smoothstep(.065,.32,contrast) * smoothstep(.04,.15,peak);
   c += clamp(detail,vec3f(-.13),vec3f(.13)) * (.255 * (1. - risk));
   c = visibility(uv,c);
+  c+=scatter*vec3f(.27,.51,1.);
   let scale = log2(f32(textureDimensions(scene).y)/720.);
   let bloom = glow(uv,2.68+scale)*.143 + glow(uv,4.74+scale)*.096;
   // Scatter a little more window light onto nearby stone at night.

@@ -10,8 +10,11 @@ import { terrainHeight, type TerrainPlanes, type WorldFrame, type WorldSprite } 
 const hook = registerHooks({ resolve(specifier, context, next) {
   return next(/^\.{1,2}\/[\w/-]+$/.test(specifier) ? specifier + '.ts' : specifier, context);
 } });
+const { BlastField } = await import('../src/tribute/blast-field.ts');
 const { TributeVfx } = await import('../src/tribute/vfx.ts');
 const { TributeTerrain } = await import('../src/tribute/terrain.ts');
+const { SpellEffects } = await import('../src/tribute/spell-effects.ts');
+const { SpellLights } = await import('../src/tribute/world-lighting.ts');
 hook.deregister();
 
 function sprite(entity: number, renderParameter: number, baseTmap: number, x: number, y: number, z: number): WorldSprite {
@@ -151,6 +154,80 @@ test('fireballs from one caster emit separate trails on consecutive and alternat
   } finally {
     w.fx.dispose();
   }
+});
+
+test('a travelling crest can bend around a damaged wall across the seam but cannot cross it', () => {
+  const w = world(4);
+  const trace = (r: number) => {
+    const arc: number[][] = [];
+    new BlastField(w.planes, 1018, 18, 30).trace(r, (x, z, u, v, energy) => {
+      arc.push([(x+u)/2, (z+v)/2, energy]);
+    });
+    return arc;
+  };
+  const behind = ([x,z]: number[]) => x > 10 && Math.abs(z) < 1;
+  assert.ok(trace(14).some(behind));
+  for (const t of [26, 11]) {
+    for (let j=3; j<=5; j++) w.planes.types[256*j] = t;
+    const front = trace(14);
+    assert.ok(!front.some(behind));
+    assert.ok(front.some(([x,z]) => x < -13 && Math.abs(z)<1));
+    assert.ok(trace(24).some(p => behind(p) && p[2] > 0 && p[2] < .5));
+  }
+  w.planes.types.fill(4);
+  for (let j=0; j<256; j++) w.planes.heights[256*j] = 15;
+  assert.ok(!trace(14).some(behind), 'an uphill ridge delays the wave');
+  w.fx.dispose();
+});
+
+test('a paired Lightning cast charges the two actual splashes across skipped flight ticks', () => {
+  const w = world(0, 'night', new Uint8Array(65536).fill(1));
+  const spells = new SpellEffects(w.fx), camera = new THREE.PerspectiveCamera(), lights = new SpellLights();
+  camera.position.set(624, 6, 104);
+  camera.updateMatrixWorld();
+  const draw = (tick: bigint, spellVisuals: number[], sprites: WorldSprite[]) => {
+    spells.update({ runtimeGeneration: 1n, sessionGeneration: 1n, tick, sequence: tick, terrainRevision: 1n,
+      spellViewer: 152, spellVisuals, sprites, staticPalette: true, palette: new Uint8Array(768) },
+    w.planes, camera, 1, 1 / 30, lights, false);
+  };
+  const { currentA, currentB } = w.fx.sea.uniforms;
+  try {
+    // Recorded Level III approach. The next presented packet had
+    // already retired both shots and advanced the splash animation.
+    draw(1727n, [585,152,7,1,39556,6315,194,0, 807,152,7,1,39803,6315,194,0], []);
+    const pool = (id: number, source: number, x: number) =>
+      ({ ...sprite(id, 244, 186, x / 64, 0, 5639 / 64), source, selector: 188 });
+    draw(1730n, [], [pool(31,152,39311), pool(32,152,40046), pool(33,93,39678)]);
+    const patches = [currentA.value, currentB.value].filter(p => p.w > 0);
+    assert.deepEqual(patches.map(p => [p.x * 64, p.y * 64]).sort(), [[39311,5639],[40046,5639]]);
+    w.fx.sea.update(2);
+    assert.ok(!currentA.value.w && !currentB.value.w);
+  } finally {
+    spells.dispose();
+    w.fx.dispose();
+  }
+});
+
+test('a fireball lifts water beyond the splash, leaves a dry bank undisturbed and settles', () => {
+  const liquid = new Uint8Array(256 * 256).fill(1);
+  for (let j=0; j<256; j++) liquid[j*256+4] = 0;
+  const w = world(0, 'day', liquid);
+  w.step(.03, [sprite(6, 340, 463, 8, 2, 8)]);
+  w.step(.03, [sprite(6, 340, 463, 8, .3, 8)]);
+  const u = w.fx.sea.uniforms;
+  const { data, width } = u.impactMap.value.image;
+  const height = (dx: number) => data![4 * (width/2 * (width+1) + dx)]!;
+  const still = height(-14);
+  let crest = still;
+  for (let i=0; i<30; i++) {
+    w.step(.03);
+    crest = Math.max(crest, height(-14));
+    assert.equal(height(14), still, 'wave cannot appear across dry land');
+  }
+  assert.ok(crest > still);
+  w.step(3);
+  assert.equal(u.impactA.value.z, 0);
+  w.fx.dispose();
 });
 
 test('a disappearing local fireball over a reflective shore emits one steam and droplet burst', () => {

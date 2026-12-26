@@ -147,7 +147,7 @@ function material(wind: WindField, lights: SpellLights, erosion: THREE.DataTextu
         float gust=movingGust(root.xz,low ? .71 : .32);
         float stiffness = low ? .103*pigment.a : .062*local.y + .026*max(0.,pigment.a-.8);
         world.xz += windDir*gust*stiffness*max(0.,local.y);
-        if(pigment.a>.01 && dist<30.) {
+        if(pigment.a>.01 && (dist<30. || whirl[0].w>0.)) {
           vec2 breeze=downwash(world).xy;
           world.xz+=breeze*max(0.,local.y)*(low ? .32 : .23);
           world.y+=.06*sin(windTime*14.+position.x)*dot(breeze,breeze);
@@ -300,10 +300,60 @@ export function liveTree(row: WorldSprite): boolean {
     (row.renderParameter === 84 && row.baseTmap === 87);
 }
 
+// A collapse usually touches a narrow band of a sector. Retain compact
+// 16-cell spans in scatter order, before camera culling or tree additions.
+// Saved offsets remain valid even if a preceding row grows or shrinks.
+function scatterRows(count:()=>number, setCount:(n:number)=>void,
+                     ...streams:(THREE.BufferAttribute|THREE.InterleavedBuffer)[]) {
+  // Allow for partial spans at both ends when crossing the map seam.
+  const start=new Uint16Array(256*17+1);
+  const fields=streams.map(stream=>({
+    width:'stride' in stream ? stream.stride : stream.itemSize,
+    output:stream.array, previous:new Float32Array(stream.array.length),
+  }));
+  const capacity=streams[0]!.count;
+  let full=false;
+  return {
+    fits(z:number) {
+      return !full && count()+start[z+1]!-start[z]!<=capacity;
+    },
+    begin(z:number, reuse:boolean) {
+      const offset=count(), first=start[z]!;
+      start[z]=offset;
+      if(!reuse)return;
+      const end=start[z+1]!;
+      if(end===first)return;
+      for(const {output,previous,width} of fields)
+        output.set(previous.subarray(first*width,end*width),offset*width);
+      setCount(offset+end-first);
+    },
+    finish(z:number) {
+      const n=count();
+      start[z]=n;
+      // A truncated last row cannot be replayed after an earlier deletion.
+      full=n===capacity;
+      if(!full)for(const {output,previous,width} of fields)
+        previous.set(output.subarray(0,n*width));
+    },
+  };
+}
+
+function coverRows(mesh:THREE.InstancedMesh) {
+  if(!mesh.instanceColor)mesh.setColorAt(0,new THREE.Color());
+  return scatterRows(()=>mesh.count,n=>{mesh.count=n;},mesh.instanceMatrix,mesh.instanceColor!);
+}
+function plantRows(g:THREE.InstancedBufferGeometry,name:string) {
+  const attr=g.getAttribute(name) as THREE.InterleavedBufferAttribute;
+  return scatterRows(()=>g.instanceCount,n=>{g.instanceCount=n;},attr.data);
+}
+
 /** Only small surface detail is scattered. Every canopy needs a visible source row. */
 export class LivingScenery {
   canopyKey=0;
   readonly group = new THREE.Group();
+  private readonly rows:ReturnType<typeof scatterRows>[];
+  private readonly dirtyRows=new Uint16Array(256);
+  private marked=false;
   // One root per cell. The terrain reads the exact contact point and width
   // from the scatter pass, including across the map seam.
   private readonly roots = new Uint8Array(256*256*4);
@@ -355,6 +405,8 @@ export class LivingScenery {
     this.meadow=new LivingMeadow(this.shader.uniforms,!!ground);
     this.understory=new LivingUnderstory(this.shader.uniforms,ground);
     this.wildlife=new LivingWildlife(this.shader.uniforms);
+    this.rows=[coverRows(this.herbs),coverRows(this.stones),
+      plantRows(this.meadow.mesh.geometry,'plot'),plantRows(this.understory.mesh.geometry,'plant')];
     this.group.add(this.trees,this.distant,this.stones,this.herbs,this.meadow.mesh,this.understory.mesh,this.wildlife.mesh);
   }
 
@@ -370,8 +422,23 @@ export class LivingScenery {
     }
   }
 
+  // Use the renderer's complete edit list, including type and angle
+  // changes in the same publication. Light can travel five cells and
+  // bounce once. Runoff can redirect a neighbour and travel five cells.
+  markRows(indices:ArrayLike<number>,count:number) {
+    for(let i=0;i<count;i++){
+      const row=indices[i]!>>8, x=indices[i]!&255;
+      // The thirteen-cell halo fits in one or two 16-cell spans.
+      const spans=(1<<(((x-6)&255)>>4)) | (1<<(((x+6)&255)>>4));
+      for(let z=row-6;z<=row+6;z++)this.dirtyRows[z&255]=this.dirtyRows[z&255]!|spans;
+    }
+    this.marked=true;
+  }
+
   // A publication may reuse its plane buffers after a crater or a collapse.
   invalidateTerrain() {
+    if(!this.marked)this.dirtyRows.fill(0xffff);
+    this.marked=false;
     this.planes=undefined;
   }
 
@@ -391,12 +458,15 @@ export class LivingScenery {
     const sx = Math.floor(eye.x/SECTOR)*SECTOR, sz = Math.floor(eye.z/SECTOR)*SECTOR;
     this.understory.begin();
     if (this.biome===palette.biome && this.planes === planes && this.sx === sx && this.sz === sz && this.extent === extent) return;
+    const reuse=this.planes===undefined && this.biome===palette.biome &&
+      this.sx===sx && this.sz===sz && this.extent===extent;
     this.sx = sx;
     this.sz = sz;
     this.planes = planes;
     this.biome=palette.biome;
     this.extent = u.extent!.value = extent;
-    this.scatter(planes,palette.biome === 'day');
+    this.scatter(planes,palette.biome === 'day',reuse);
+    this.dirtyRows.fill(0);
   }
 
   setReflectionPass(active: boolean): void {
@@ -437,17 +507,29 @@ export class LivingScenery {
 
   // Rebuild on sector crossings or revised terrain, never per animation tick.
   // Select by wrapped cell, then place in the copy nearest this sector.
-  private scatter(planes: TerrainPlanes, daylight: boolean): void {
+  private scatter(planes: TerrainPlanes, daylight: boolean, reuse:boolean): void {
     const { heights, types, angles } = planes;
     this.herbs.count = this.stones.count = 0;
-    this.roots.fill(0);
+    if(!reuse)this.roots.fill(0);
     this.understory.reset();
     this.meadow.mesh.geometry.instanceCount=0;
     const margin = this.extent/4;
     const ground=this.terrain?.runoff?.ground;
     const incident=this.terrain?.light?.pixels;
+    let span=0;
+    const start=this.sx/4-margin, end=this.sx/4+margin+4;
     for (let z=this.sz/4-margin; z<this.sz/4+margin+4; z++) {
-      for (let x=this.sx/4-margin; x<this.sx/4+margin+4; x++) {
+      const dirty=this.dirtyRows[z&255]!;
+      for (let x=start; x<end; x++) {
+        if(x===start || (x&15)===0) {
+          const keep=reuse && !(dirty & (1<<((x&255)>>4))) && this.rows.every(batch=>batch.fits(span));
+          for(const batch of this.rows)batch.begin(span,keep);
+          span++;
+          const length=Math.min(16-(x&15),end-x);
+          if(keep){x+=length-1;continue;}
+          const at=4*cell(x,z);
+          if(reuse)this.roots.fill(0,at,at+4*length);
+        }
         const idx = cell(x,z), tile = types[idx]!;
         // A mixed bank can contain a steep dry face. Keep its vegetation
         // off the water itself and nest the rocks in the upper slope.
@@ -518,6 +600,7 @@ export class LivingScenery {
         mesh.setColorAt(mesh.count++, this.tint.setRGB(tint,plant ? 1.06 : .94,plant ? .86 : arid ? 1.04 : 1.11));
       }
     }
+    for(const batch of this.rows)batch.finish(span);
     this.contacts.needsUpdate=true;
     this.meadow.publish();
     this.understory.retainFields();

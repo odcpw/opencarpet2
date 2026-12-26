@@ -1,0 +1,30 @@
+[workspace]
+resolver = "3"
+
+[package]
+name = "carpet-franken"
+version = "0.1.0"
+publish = false
+edition = "2024"
+
+[lib]
+path = "solver.rs"
+crate-type = ["cdylib"]
+
+[dependencies]
+fs-vpm = { path = "../../../target/franken-lab/vendor/frankensim/crates/fs-vpm" }
+fs-thermal = { path = "../../../target/franken-lab/vendor/frankensim/crates/fs-thermal" }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"
+
+
+# The bridge only calls CPU kernels. Keep the unused async runtime
+# inexpensive to compile. The final link discards unused paths.
+[profile.release.package.asupersync]
+opt-level = 0
+codegen-units = 32

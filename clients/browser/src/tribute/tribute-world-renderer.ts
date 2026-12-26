@@ -295,11 +295,18 @@ export class TributeWorldRenderer {
       const weather=this.sky.mesh.material.uniforms;
       for(const key of ['weather','cloudTravel','cloudDensity']) this.terrain.material.uniforms[key]=weather[key]!;
     }
+    this.terrain.material.uniforms.stormShadow={value:this.wind.uniforms.whirl.value[0]!};
     this.vfx = new TributeVfx(!voxel, voxel ? undefined : this.terrain.waterData);
+    if (this.terrain.architecture) this.terrain.architecture.fracture.vfx=this.vfx;
     if (this.terrain.architecture) this.terrain.architecture.onBreak =
       (x,y,z,collapse)=>this.vfx.masonryBreak(x,y,z,collapse);
     if (!voxel) {
-      this.magic=new SpellEffects(this.vfx);
+      this.magic=new SpellEffects(this.vfx,this.terrain.architecture?.fracture,initial.biome,this.wind);
+      const earth=this.magic.earth;
+      if(earth)this.terrain.onDeform=(old,next,indices,count)=>{
+        earth.deform(old,next,indices,count);
+        this.scenery?.markRows(indices,count);
+      };
       this.scene.add(this.magic.mesh);
     }
     if (voxel) this.flora = new TributeFlora(this.study.mist);
@@ -312,7 +319,7 @@ export class TributeWorldRenderer {
     if (!voxel) this.bees = new LivingBees(this.scene, this.spellLights, this.caveLighting, this.terrain.light?.texture);
     this.camera.layers.enable(TRIBUTE_FLORA_LAYER);
     this.camera.layers.enable(SPRITE_SHADOW_LAYER);
-    this.water = createTributeWater(initial, this.terrain.waterMask, this.terrain.heightTexture, this.terrain, this.wind.uniforms, this.spellLights, this.caveLighting, this.windowLights, !voxel);
+    this.water = createTributeWater(initial, this.terrain.waterMask, this.terrain.heightTexture, this.terrain, this.wind.uniforms, this.spellLights, this.caveLighting, this.windowLights, !voxel, this.vfx.sea);
     if (this.caveLighting) this.caveLighting.uniforms.lavaShore.value = this.water.shoreTexture;
     this.sprites = new VoxelSprites(this.scene, manifest, blob, {
       breakers: this.water.breakers,
@@ -366,6 +373,12 @@ export class TributeWorldRenderer {
         scenePyramid: { value: null },
         compositeWorld: { value: false },
         sceneGain: { value: 1 },
+        blastMap: { value: this.vfx.blasts.texture },
+        blastEast: { value: this.magic?.blastEast ?? new THREE.Vector4() },
+        blastSouth: { value: this.magic?.blastSouth ?? new THREE.Vector3() },
+        funnel: {value:this.magic?.twister.path??[new THREE.Vector4(0,0,0,0),new THREE.Vector4()]},
+        arcPath: { value: this.magic?.arc.optics ?? Array.from({length:4},()=>new THREE.Vector4()) },
+        spellPressure: this.magic?.pressure ?? { value: 0 },
         spellLens: { value: this.magic?.lens ?? new THREE.Vector4(0,0,0,0) },
         viewport: { value: new THREE.Vector2(1, 1) },
         mapOpen: { value: false },
@@ -383,7 +396,12 @@ export class TributeWorldRenderer {
         #endif
         uniform bool compositeWorld;
         uniform float sceneGain;
+        uniform vec4 arcPath[4],funnel[2];
         uniform vec4 spellLens;
+        uniform float spellPressure;
+        uniform vec4 blastEast;
+        uniform vec3 blastSouth;
+        uniform sampler2D blastMap;
         in vec2 screenUv; out vec4 fragColor;
         #ifdef WORLD_DEPTH
           ${visibilityGlsl}
@@ -402,17 +420,64 @@ export class TributeWorldRenderer {
           // and help at fixed brightness. The shoulder fits over-range fire
           // and glass back into the display without whitening their edges.
           vec2 sceneUv=screenUv;
+          float scatter=0.;
           #ifdef CAVE_ASH
             float heat;
             sceneUv=throughAsh(screenUv,heat);
           #endif
           #ifdef WORLD_DEPTH
+            if(funnel[0].w>0.){
+              vec3 p=eyePoint(sceneUv,textureLod(worldDepth,sceneUv,0.).r);
+              vec3 a=funnel[0].xyz,v=funnel[1].xyz-a,ray=normalize(p);
+              vec3 axis=v-ray*dot(v,ray);
+              float t=clamp(-dot(axis,a)/max(.0001,dot(axis,axis)),0.,1.);
+              vec3 q=a+t*v;
+              float z=dot(q,ray);
+              if(z>.45 && z<length(p)+.1){
+                vec2 d=(ray*z-q).xy;
+                float r=length(ray*z-q)/(1.4+3.7*t*t);
+                float k=(1.-smoothstep(.35,2.3,r))*funnel[0].w;
+                float wave=sin(41.*t+funnel[1].w*9.+r*3.);
+                sceneUv+=vec2(-d.y,d.x)/max(.9,length(d))*k*(.0027+.0019*wave);
+              }
+            }
+            if(arcPath[0].w+arcPath[2].w>0.){
+              vec3 scenePoint=eyePoint(sceneUv,textureLod(worldDepth,sceneUv,0.).r);
+              vec3 ray=normalize(scenePoint);
+              // Closest point on the discharge to this viewing ray.
+              // Reject portions behind the first visible surface.
+              for(int i=0;i<4;i+=2){
+                vec4 a=arcPath[i],b=arcPath[i+1];
+                if(a.w<=0.)continue;
+                vec3 v=b.xyz-a.xyz,axis=v-ray*dot(v,ray);
+                float t=clamp(-dot(axis,a.xyz)/max(dot(axis,axis),.0001),0.,1.);
+                vec3 q=a.xyz+v*t;
+                float depth=dot(q,ray);
+                if(depth<.75 || depth>length(scenePoint)+.15)continue;
+                vec3 delta=ray*depth-q;
+                float r=length(delta),noise=sin(t*48.+b.w*37.+r*6.);
+                float shock=1.-smoothstep(.0,1.05,abs(length(ray*max(0.,dot(ray,b.xyz))-b.xyz)-b.w*22.));
+                float wave=(1.-smoothstep(.14,1.67,r))*noise+.84*shock;
+                sceneUv+=delta.xy/max(.51,r)*wave*(.0036*a.w);
+                scatter+=a.w*(.11*exp2(-.13*r*r)+.034*exp2(-.008*r*r));
+              }
+            }
             if(spellLens.w>0.){
               vec3 p=eyePoint(sceneUv,textureLod(worldDepth,sceneUv,0.).r);
               vec3 d=p-spellLens.xyz;
-              float edge=length(d)-spellLens.w;
-              float wave=(1.-smoothstep(.0,1.25,abs(edge)))*clamp(edge*3.,-1.,1.);
-              sceneUv+=d.xy/max(1.,length(d))*.003*wave;
+              // Closest point between the eye and the visible surface.
+              // This bends the sky behind the shell, never foreground walls.
+              float delay=0., strength=1.;
+              if(spellPressure>0.) {
+                d=p*clamp(dot(p,spellLens.xyz)/max(.0001,dot(p,p)),0.,1.)-spellLens.xyz;
+                vec2 uv=(vec2(dot(d,blastEast.xyz),dot(d,blastSouth))+32.5)/65.;
+                vec2 path=textureLod(blastMap,vec2(uv.x,(uv.y+blastEast.w)/3.),0.).rg;
+                delay=path.r*(255./8.);
+                strength=path.g;
+              }
+              float edge=length(d)+delay-spellLens.w;
+              float wave=(1.-smoothstep(.0,1.25+spellPressure,abs(edge)))*clamp(edge*3.,-1.,1.);
+              sceneUv+=d.xy/max(1.,length(d))*(.003+.011*spellPressure)*wave*strength;
             }
           #endif
           vec3 scene = max(vec3(0.),textureLod(worldBuffer,sceneUv,0.).rgb);
@@ -432,6 +497,7 @@ export class TributeWorldRenderer {
           #ifdef CAVE_ASH
             scene+=heat*vec3(.493,.142,.071);
           #endif
+          scene+=scatter*vec3(.27,.51,1.);
           float scale=log2(float(textureSize(worldBuffer,0).y)/720.);
           vec3 glow=radiance(2.68+scale)*.143+radiance(4.74+scale)*.096;
           scene=(max(vec3(0.),scene)+glow*(1.-min(scene,vec3(1.))))*sceneGain;
@@ -540,6 +606,11 @@ export class TributeWorldRenderer {
     this.caveLighting?.update(planes);
     this.flora?.updateTerrain(planes, this.mapType);
     this.dirty = true;
+  }
+
+  spellAudio(output:GainNode|null){
+    this.magic?.arc.audio.connect(output);
+    this.magic?.twister.audio.connect(output);
   }
 
   liquidCells(): Uint8Array { return this.terrain.waterData; }
@@ -804,6 +875,11 @@ export class TributeWorldRenderer {
     ground.add(effects);
     try {
       this.renderer.compile(ground, this.camera, this.scene);
+      // These instanced shaders are usually invisible at spawn. Queue
+      // their real program variants before the first cast or collapse.
+      this.magic?.prepare(this.renderer, this.camera);
+      const fracture = this.terrain.architecture?.fracture;
+      if (fracture) this.renderer.compile(fracture.panels, this.camera, this.scene);
       this.programsPrepared = true;
     } finally {
       effects.dispose();
@@ -867,6 +943,7 @@ export class TributeWorldRenderer {
     if (this.graphicsLost) return false;
     this.resize();
     if (!this.frame || !this.sourceCamera) return false;
+    this.magic?.environment.attach(this);
     // Software rasterization competes with packet decoding on the CPU.
     // Leave it time to deliver the next frame instead of repainting old data.
     if (!force && !this.dirty && (!this.playing || this.resolution.software)) return false;
@@ -888,7 +965,8 @@ export class TributeWorldRenderer {
     this.mushrooms?.begin(this.currentPalette());
     this.worms?.begin(this.currentPalette(),(Number(this.frame.tick) + t) / 30);
     this.bees?.begin(this.currentPalette(),(Number(this.frame.tick) + t) / 30);
-    this.sprites.draw(this.camera, t, this.motion.previousSprites, this.volumes?.replacedEntities, mirrorHeight, this.scenery, this.bees, this.mushrooms, this.worms);
+    this.sprites.draw(this.camera, t, this.motion.previousSprites,
+      this.volumes?.replacedEntities ?? this.magic?.replacements(this.frame,this.motion.previousSprites,t,this.camera.position), mirrorHeight, this.scenery, this.bees, this.mushrooms, this.worms);
     this.mushrooms?.finish();
     this.bees?.finish();
     this.worms?.finish();
@@ -899,7 +977,8 @@ export class TributeWorldRenderer {
 
     const dtSec = force || !this.playing ? 0 : this.lastDraw ? Math.min(0.1, (now - this.lastDraw) / 1000) : 1 / 60;
     const timeSec = this.voxelDisplay ? (Number(this.frame.tick) + t) / 30 : now * 0.001;
-    this.magic?.update(this.frame,this.planes!,this.camera,t,dtSec,this.spellLights,this.quality==='ultra');
+    this.magic?.update(this.frame,this.planes!,this.camera,t,dtSec,this.spellLights,this.quality==='ultra',
+      {x:to.x/UNIT, y:to.z/UNIT, z:to.y/UNIT});
     this.outdoorTrails?.update(this.camera.position, this.spellLights);
     const palette = this.currentPalette();
     if (this.terrain.light) this.hudMaterial.uniforms.sceneGain!.value = this.exposure.update(
@@ -911,9 +990,11 @@ export class TributeWorldRenderer {
     }
     this.sprites.updateAtmosphere(this.camera, palette, timeSec);
     this.wind.update(timeSec, this.biome);
+    if(this.magic)this.sky.discharge.copy(this.magic.arc.cloudLight);
     this.sky.update(timeSec, this.camera.position, palette, this.wind);
     this.flora?.update(timeSec, this.camera.position, palette, this.wind, this.biome);
     this.vfx.update(dtSec, timeSec, this.frame, this.planes, this.camera.position, palette, this.wind, this.biome);
+    this.magic?.environment.gust(this);
     this.windowLights?.update(this.planes!, this.camera.position);
     this.terrain.update(dtSec, this.camera.position, palette, this.quality, timeSec);
     this.water.update(timeSec, this.camera.position, palette, this.quality);
@@ -1034,6 +1115,7 @@ export class TributeWorldRenderer {
   }
 
   dispose(): void {
+    this.magic?.environment.detach(this);
     this.outdoor?.dispose();
     const w = window as Window & { tributeStudy?: unknown };
     if (w.tributeStudy === this.studyControls) delete w.tributeStudy;

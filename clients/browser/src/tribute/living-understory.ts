@@ -98,8 +98,10 @@ export class LivingUnderstory {
           float gust=movingGust(root.xz,woody ? .46 : 1.);
           float bend=gust*(.43+.57*sky.r)*(woody ? .021 : frond ? .039 : .071);
           world.xz+=windDir*(bend*scale*t*t);
-          vec2 wash=downwash(root).xy;
+          float flatten;
+          vec2 wash=downwash(root,flatten).xy;
           world.xz+=wash*scale*t*t*(woody ? .17 : .49);
+          if(!woody) world.y-=.58*flatten*max(0.,world.y-root.y)*t;
           world.y-=.21*dot(wash,wash)*scale*t*t;
           world.y-=.47*bend*bend*scale*t*t*t;
           float rim=pow(max(0.,dot(normalize(root-eye),sunDir)),3.);

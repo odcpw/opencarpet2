@@ -29,6 +29,32 @@ export function materialSource(material, object, shadow) {
   };
 }
 
+// The offline compiler removes unused inputs from each stage. Recover
+// visibility from its final bindings, including vertex-only texture reads.
+// One dynamic uniform offset then covers every object of this material.
+function materialLayout(device, spec) {
+  const visibility = binding => {
+    const tag = '@binding(' + binding + ')';
+    return (spec.v.includes(tag) ? GPUShaderStage.VERTEX : 0) |
+      (spec.f?.includes(tag) ? GPUShaderStage.FRAGMENT : 0);
+  };
+  const entries = [{
+    binding: 0, visibility: visibility(0),
+    buffer: { hasDynamicOffset: true, minBindingSize: spec.slots * 16 },
+  }];
+  for (const { binding, type, sampled } of spec.textures) {
+    entries.push({
+      binding, visibility: visibility(binding),
+      texture: {
+        viewDimension: type.endsWith('Array') ? '2d-array' : '2d',
+        sampleType: type.startsWith('u') ? 'uint' : 'float',
+      },
+    });
+    if (sampled) entries.push({ binding: binding + 1, visibility: visibility(binding + 1), sampler: {} });
+  }
+  return device.createBindGroupLayout({ entries });
+}
+
 async function pipeline(device, material, shadow, object, samples, format, compile = globalThis.compileFlight) {
   const spec = await compile(materialSource(material, object, shadow));
   const buffers = [];
@@ -71,9 +97,38 @@ async function pipeline(device, material, shadow, object, samples, format, compi
         alpha: { srcFactor: 'one', dstFactor },
       }
     : undefined;
+  // Chunk revisions already supply tightly packed Float32 attributes.
+  // A slot per attribute lets the light, reflection and colour pipelines
+  // read the same immutable allocation despite their different layouts.
+  const planar = buffers.length === 1 && spec.attrs.some(a => a.name === 'crag')
+    && spec.attrs.length <= device.limits.maxVertexBuffers;
+  const inputs = planar ? buffers[0].attributes.map(a => ({
+    arrayStride: a.format === 'float32' ? 4 : 4 * Number(a.format.at(-1)),
+    attributes: [{ ...a, offset: 0 }],
+  })) : buffers.slice();
+  // Standard InstancedMesh batches already store four matrix columns
+  // and (optionally) RGB in two dense Float32 streams. Preserve shader
+  // locations even when a depth shader reads only the matrix.
+  const rigid = object.isInstancedMesh && buffers.length === 2 &&
+    buffers[1].attributes.every(a => {
+      const name = spec.attrs.find(x => x.location === a.shaderLocation).name;
+      return (/^col[0-3]$/.test(name) && a.format === 'float32x4') ||
+        (name === 'instanceColor' && a.format === 'float32x3');
+    });
+  if (rigid) {
+    const matrix = [], color = [];
+    for (const a of buffers[1].attributes) {
+      const name = spec.attrs.find(x => x.location === a.shaderLocation).name;
+      if (name === 'instanceColor') color.push({ ...a, offset: 0 });
+      else matrix.push({ ...a, offset: 16 * Number(name.at(-1)) });
+    }
+    inputs[1] = { stepMode: 'instance', arrayStride: 64, attributes: matrix };
+    if (color.length) inputs.push({ stepMode: 'instance', arrayStride: 12, attributes: color });
+  }
+  const layout = materialLayout(device, spec);
   const pipe = await device.createRenderPipelineAsync({
-    layout: 'auto',
-    vertex: { module: await module(spec.v), buffers },
+    layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
+    vertex: { module: await module(spec.v), buffers: inputs },
     fragment: spec.f ? { module: await module(spec.f), targets: shadow ? [] : [{ format, blend }] } : undefined,
     primitive: {
       cullMode: material.side === 2 ? 'none' : material.side === 1 ? 'front' : 'back',
@@ -95,11 +150,109 @@ async function pipeline(device, material, shadow, object, samples, format, compi
     buffers,
     model: slot('modelMatrix'),
     modelView: slot('modelViewMatrix'),
-    groups: new Map(),
-    layout: pipe.getBindGroupLayout(0),
+    layout,
     geometry: meshCache(device, buffers[0], spec.attrs),
+    planar, rigid,
     instances: new WeakMap(),
   };
+}
+
+const sharedMeshes = new WeakMap();
+// A separate version per device is important when a view has been culled,
+// is still warming, or has temporarily fallen back to the GL renderer.
+export function preparePlanar(device, geometry, arena) {
+  let cache = sharedMeshes.get(device);
+  if (!cache) sharedMeshes.set(device, cache = new WeakMap());
+  const data = cache.get(geometry);
+  const version = geometry.attributes.position.version;
+  if (data?.version === version) return data;
+
+  const range = geometry.userData?.reliefRange;
+  if (range && (!data || data.dynamic)) {
+    const resident = data ?? allocatePlanar(device, geometry, cache, true);
+    // A newly created GPU buffer is zero-filled. Later missing revisions
+    // require a complete snapshot, even when this edit touched one row.
+    const partial = (data?.version ?? 0) === version - 1;
+    const send = (offset, values) => {
+      if (!values.length) return;
+      if (arena) arena.upload(resident.vertex, values, values.length, offset);
+      else device.queue.writeBuffer(resident.vertex, offset, values);
+    };
+    for (const [name, offset] of resident.offsets) {
+      const { array, itemSize } = geometry.attributes[name];
+      if (name === 'rock') continue; // smooth relief always uses zero
+      if (!partial) send(offset, array);
+      else for (let i = 0; i < range.spans.length; i += 2) {
+        const coarse = range.spans[i] === range.coarse;
+        if (coarse && name === 'crag') continue;
+        if (!coarse && (name === 'wallAxes' || (name === 'mapUv' && range.indices))) continue;
+        const begin = range.spans[i] * itemSize;
+        const end = range.spans[i + 1] * itemSize;
+        send(offset + begin * 4, array.subarray(begin, end));
+      }
+    }
+    if (range.indices) {
+      const index = geometry.index.array;
+      send(resident.indexOffset,
+        new Float32Array(index.buffer, index.byteOffset, (range.indices + 1) >> 1));
+    }
+    resident.version = version;
+    return resident;
+  }
+  return allocatePlanar(device, geometry, cache, false);
+}
+
+function allocatePlanar(device, geometry, cache, dynamic) {
+  const previous = cache.get(geometry);
+  const offsets = new Map();
+  let size = 0;
+  for (const [name, attr] of Object.entries(geometry.attributes)) {
+    if (!(attr.array instanceof Float32Array) || attr.normalized || attr.isInterleavedBufferAttribute) continue;
+    offsets.set(name, size);
+    size += attr.array.byteLength;
+  }
+  const indices = geometry.index.array;
+  const buffer = device.createBuffer({
+    size: (size + indices.byteLength + 3) & ~3,
+    usage: GPUBufferUsage.VERTEX | GPUBufferUsage.INDEX | (dynamic ? GPUBufferUsage.COPY_DST : 0),
+    mappedAtCreation: !dynamic,
+  });
+  if (!dynamic) {
+    const bytes = new Uint8Array(buffer.getMappedRange());
+    for (const [name, offset] of offsets) {
+      const a = geometry.attributes[name].array;
+      bytes.set(new Uint8Array(a.buffer, a.byteOffset, a.byteLength), offset);
+    }
+    bytes.set(new Uint8Array(indices.buffer, indices.byteOffset, indices.byteLength), size);
+    buffer.unmap();
+  }
+  if (!previous) {
+    const dispose = () => {
+      geometry.removeEventListener('dispose', dispose);
+      const current = cache.get(geometry);
+      current.retired = true;
+      current.vertex.destroy();
+      cache.delete(geometry);
+    };
+    geometry.addEventListener('dispose', dispose);
+  } else {
+    previous.retired = true;
+    previous.vertex.destroy();
+  }
+  const data = { vertex: buffer, index: buffer, indexOffset: size, offsets, dynamic,
+    version: geometry.attributes.position.version, format: indices instanceof Uint32Array ? 'uint32' : 'uint16' };
+  cache.set(geometry, data);
+  return data;
+}
+
+function planarMesh(device, geometry, attrs, arena) {
+  const data = preparePlanar(device, geometry, arena);
+  const slots = attrs.map(({ name, type }) => {
+    if (!data.offsets.has(name) || geometry.attributes[name].itemSize !== (Number(type.at(-1)) || 1))
+      throw Error('Unsupported vertex stream: ' + name);
+    return data.offsets.get(name);
+  });
+  return { ...data, allocation: data, slots };
 }
 
 function upload(device, array, usage) {
@@ -109,7 +262,51 @@ function upload(device, array, usage) {
   return buf;
 }
 
-function stream(device, layout, attrs, geometry, object, previous) {
+// Writes snapshot the source immediately. Keep one scratch array for
+// the view and grow live GPU allocations geometrically as debris appears.
+function staging(arena, words) {
+  if (arena.scratch.length < words)
+    arena.scratch = new Float32Array(2 ** Math.ceil(Math.log2(words)));
+  return arena.scratch.subarray(0, words);
+}
+
+function updateStream(device, arena, previous, values) {
+  if (!previous || previous.size < values.byteLength) {
+    const size = Math.max(256, 2 ** Math.ceil(Math.log2(values.byteLength)));
+    const buffer = device.createBuffer({ size, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+    previous?.destroy();
+    previous = buffer;
+  }
+  if (values.length) {
+    if (arena.upload) arena.upload(previous, values);
+    else device.queue.writeBuffer(previous, 0, values);
+  }
+  return previous;
+}
+
+function copyRigid(o, count, values) {
+  values.set(o.instanceMatrix.array.subarray(0, count * 16));
+  if (o.instanceColor) values.set(o.instanceColor.array.subarray(0, count * 3), count * 16);
+  return values;
+}
+
+// Small animated sprite batches can otherwise submit hundreds of
+// single-matrix writes per second. Give them disjoint ranges in a single
+// frame upload. Larger batches and overflow use the normal resident path.
+function smallBatch(batch, object, count) {
+  const cached = batch.ranges.get(object);
+  if (cached) return cached;
+  const start = batch.used, end = start + count * (object.instanceColor ? 19 : 16);
+  if (end > batch.values.length) return;
+  copyRigid(object, count, batch.values.subarray(start, end));
+  const entry = { buffer: batch.buffer, offset: start * 4,
+    colorOffset: object.instanceColor ? (start + count * 16) * 4 : 0 };
+  batch.ranges.set(object, entry);
+  batch.used = end;
+  return entry;
+}
+
+function stream(device, layout, attrs, geometry, object, previous, arena) {
   const instanced = layout.stepMode === 'instance' && !object.isPoints;
   const count = instanced
     ? object.isInstancedMesh
@@ -117,7 +314,7 @@ function stream(device, layout, attrs, geometry, object, previous) {
       : geometry.instanceCount
     : geometry.attributes.position.count;
   const stride = layout.arrayStride / 4,
-    values = new Float32Array(stride * count);
+    values = arena ? staging(arena, stride * count) : new Float32Array(stride * count);
   for (const { shaderLocation, offset } of layout.attributes) {
     const { name, type } = attrs.find((a) => a.location === shaderLocation);
     const column = name.match(/^col(\d)$/);
@@ -143,6 +340,7 @@ function stream(device, layout, attrs, geometry, object, previous) {
         for (let j = 0; j < size; j++) values[stride * i + offset / 4 + j] = a.getComponent(i, base + j);
     }
   }
+  if (arena) return updateStream(device, arena, previous, values);
   if (previous && previous.size >= values.byteLength) {
     device.queue.writeBuffer(previous, 0, values);
     return previous;
@@ -151,8 +349,9 @@ function stream(device, layout, attrs, geometry, object, previous) {
   return upload(device, values, GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST);
 }
 
-function pack(spec, draw) {
-  const array = new Float32Array(spec.slots * 4);
+function pack(spec, draw, array) {
+  // Reuse scratch storage while keeping missing fields and padding zero.
+  array.fill(0);
   const { cam, object: o, material: m } = draw;
   const matrices = {
     viewMatrix: cam.matrixWorldInverse,
@@ -189,7 +388,6 @@ function pack(spec, draw) {
       else throw Error('Unsupported uniform ' + name);
     }
   }
-  return array;
 }
 
 function mipGenerator(device, format) {
@@ -341,11 +539,19 @@ function textures(device) {
   };
 }
 
-function prepare(device, desc, draw, texture, frame) {
-  const { pipe, buffers, spec, geometry, instances } = desc;
+function prepare(device, desc, draw, texture, frame, arena) {
+  const { pipe, buffers, spec, geometry } = desc;
+  // Draw lists are collected before any pass is encoded. Only the
+  // object's own matrix/colour attributes are independent of the camera.
+  const instances = desc.rigid ? arena.rigid : desc.instances;
   const { geom: g, object: o, material: m, group } = draw;
   let mesh = geometry.get(g);
-  if (!mesh) {
+  if (desc.planar) {
+    if (!mesh || mesh.allocation.retired || mesh.version !== g.attributes.position.version) {
+      mesh = planarMesh(device, g, spec.attrs, arena);
+      geometry.set(g, mesh);
+    }
+  } else if (!mesh) {
     mesh = { vertex: stream(device, buffers[0], spec.attrs, g, o), version: g.attributes.position.version };
     if (g.index) {
       mesh.index = upload(device, g.index.array, GPUBufferUsage.INDEX);
@@ -353,11 +559,13 @@ function prepare(device, desc, draw, texture, frame) {
     }
     geometry.set(g, mesh);
   } else if (mesh.version !== g.attributes.position.version) {
-    mesh.vertex = stream(device, buffers[0], spec.attrs, g, o, mesh.vertex);
+    mesh.vertex = stream(device, buffers[0], spec.attrs, g, o, mesh.vertex, arena);
     mesh.version = g.attributes.position.version;
   }
   const count = o.isInstancedMesh ? o.count : g.isInstancedBufferGeometry ? g.instanceCount : 1;
-  let instance = instances.get(o);
+  const packed = desc.rigid && o.instanceMatrix.count <= 64 && count > 0
+    ? smallBatch(arena.batch, o, count) : undefined;
+  let instance = packed ?? instances.get(o);
   const version =
     buffers.length === 1
       ? undefined
@@ -365,14 +573,17 @@ function prepare(device, desc, draw, texture, frame) {
         Object.values(g.attributes).find((a) => a.data?.isInstancedInterleavedBuffer)?.data.version ??
         Object.values(g.attributes).find((a) => a.isInstancedBufferAttribute)?.version);
   if (
-    buffers.length > 1 &&
+    buffers.length > 1 && !packed &&
     (!instance ||
       instance.version !== version ||
       instance.colorVersion !== o.instanceColor?.version ||
       instance.count !== count)
   ) {
     instance = {
-      buffer: stream(device, buffers[1], spec.attrs, g, o, instance?.buffer),
+      buffer: desc.rigid
+        ? updateStream(device, arena, instance?.buffer, copyRigid(o, count, staging(arena, count * (o.instanceColor ? 19 : 16))))
+        : stream(device, buffers[1], spec.attrs, g, o, instance?.buffer, arena),
+      colorOffset: desc.rigid && o.instanceColor ? count * 64 : 0,
       version,
       count,
       colorVersion: o.instanceColor?.version,
@@ -390,7 +601,8 @@ function prepare(device, desc, draw, texture, frame) {
   // vary across the chunks and relief groups in that pass.
   if (desc.frame !== frame) {
     desc.frame = frame;
-    desc.uniforms = pack(spec, draw);
+    desc.uniforms ??= new Float32Array(spec.slots * 4);
+    pack(spec, draw, desc.uniforms);
     const entries = [];
     for (const { binding, name, type, sampled } of spec.textures) {
       const tex =
@@ -400,7 +612,7 @@ function prepare(device, desc, draw, texture, frame) {
     }
     if (!desc.entries || entries.some((entry, i) => entry.resource !== desc.entries[i].resource)) {
       desc.entries = entries;
-      desc.groups.clear();
+      desc.group = undefined;
     }
   }
   return {
@@ -425,6 +637,7 @@ function bind(device, list, arena) {
     // and transform remain identical across the contiguous groups.
     if (previous?.object === object && previous.desc === desc) {
       item.group = previous.group;
+      item.offset = previous.offset;
       continue;
     }
     previous = item;
@@ -434,18 +647,21 @@ function bind(device, list, arena) {
     arena.values.set(desc.uniforms, word);
     object.matrixWorld.toArray(arena.values, word + desc.model);
     item.modelView.toArray(arena.values, word + desc.modelView);
-    let group = desc.groups.get(offset);
-    if (!group) {
-      group = device.createBindGroup({
+    if (!desc.group || desc.buffer !== arena.buffer) {
+      desc.buffer = arena.buffer;
+      desc.group = device.createBindGroup({
         layout: desc.layout,
-        entries: [{ binding: 0, resource: { buffer: arena.buffer, offset, size } }, ...desc.entries],
+        entries: [{ binding: 0, resource: { buffer: arena.buffer, size } }, ...desc.entries],
       });
-      desc.groups.set(offset, group);
     }
-    item.group = group;
+    item.group = desc.group;
+    item.offset = offset;
     offset += Math.ceil(size / 256) * 256;
   }
-  if (offset) device.queue.writeBuffer(arena.buffer, 0, arena.values, 0, offset / 4);
+  if (offset) {
+    if (arena.upload) arena.upload(arena.buffer, arena.values, offset / 4);
+    else device.queue.writeBuffer(arena.buffer, 0, arena.values, 0, offset / 4);
+  }
   return offset;
 }
 
@@ -462,6 +678,7 @@ function render(encoder, texture, list, timestampWrites, colorAttachments = []) 
   });
   // WebGPU bindings persist for the pass. Preserve draw order, in
   // particular for translucent cards and adjacent groups of the same mesh.
+  const offset = new Uint32Array(1);
   let pipe, group, vertex, instance, index;
   for (const d of list) {
     if (!d.count || !d.instances) continue;
@@ -469,22 +686,27 @@ function render(encoder, texture, list, timestampWrites, colorAttachments = []) 
       pipe = d.pipe;
       pass.setPipeline(pipe);
     }
-    if (group !== d.group) {
+    if (group !== d.group || offset[0] !== d.offset) {
       group = d.group;
-      pass.setBindGroup(0, group);
+      offset[0] = d.offset;
+      pass.setBindGroup(0, group, offset, 0, 1);
     }
-    if (vertex !== d.mesh.vertex) {
-      vertex = d.mesh.vertex;
-      pass.setVertexBuffer(0, vertex);
+    if (vertex !== d.mesh) {
+      vertex = d.mesh;
+      if (vertex.slots) {
+        for (let i = 0; i < vertex.slots.length; i++) pass.setVertexBuffer(i, vertex.vertex, vertex.slots[i]);
+        instance = undefined;
+      } else pass.setVertexBuffer(0, vertex.vertex);
     }
-    if (d.instance && instance !== d.instance.buffer) {
-      instance = d.instance.buffer;
-      pass.setVertexBuffer(1, instance);
+    if (d.instance && instance !== d.instance) {
+      instance = d.instance;
+      pass.setVertexBuffer(1, instance.buffer, instance.offset ?? 0);
+      if (instance.colorOffset) pass.setVertexBuffer(2, instance.buffer, instance.colorOffset);
     }
     if (d.mesh.index) {
       if (index !== d.mesh.index) {
         index = d.mesh.index;
-        pass.setIndexBuffer(index, d.mesh.format);
+        pass.setIndexBuffer(index, d.mesh.format, d.mesh.indexOffset ?? 0);
       }
       pass.drawIndexed(d.count, d.instances, d.start);
     } else pass.draw(d.count, d.instances, d.start);

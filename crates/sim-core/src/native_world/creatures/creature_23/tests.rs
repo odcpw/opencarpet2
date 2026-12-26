@@ -270,15 +270,7 @@ fn live_victim_emits_lightning_and_dead_victim_does_not_consume_a_live_sphere() 
 #[test]
 fn source_adapter_commits_a_real_ray_runs_its_consumer_and_keeps_failed_birth_silent() {
     use crate::campaign::{CampaignSession, spec::CampaignSelection};
-    use std::path::PathBuf;
-    let package = std::env::var_os("MC_CREATURE23_LEVEL18_PACKAGE").map_or_else(
-        || {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(
-                "../../private/generated/all-spells-20261104-integration/current-owner-package/level18",
-            )
-        },
-        PathBuf::from,
-    );
+    let package = crate::campaign::test_fixtures::level18_hunter_package();
     let mut campaign = CampaignSession::open(package, CampaignSelection::ordinary(18).unwrap())
         .expect("qualified Level18 retains the source constructor counters");
     let simulation = campaign.simulation_mut();
@@ -399,14 +391,7 @@ fn source_adapter_commits_a_real_ray_runs_its_consumer_and_keeps_failed_birth_si
 
 #[test]
 fn mission18_contact_kill_reclaims_model23_after_the_living_root_census() {
-    let package = std::env::var_os("MC_CREATURE23_LEVEL18_PACKAGE").map_or_else(
-        || std::env::var_os("MC_ORDINARY_CAMPAIGN_PACKAGES").map_or_else(
-            || std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .join("../../private/generated/all-spells-20261104-integration/current-owner-package/level18"),
-            |root| std::path::PathBuf::from(root).join("level18"),
-        ),
-        std::path::PathBuf::from,
-    );
+    let package = crate::campaign::test_fixtures::level18_hunter_package();
     let mut session = crate::campaign::CampaignSession::open(
         package,
         crate::campaign::spec::CampaignSelection::ordinary(18).unwrap(),
@@ -888,6 +873,39 @@ fn damage_retains_claim_until_source_nearest_victim_scan_detaches_it() {
     );
 }
 
+// The retained journal may already be full after the rival's flight. Only
+// consider sounds appended during this turn, even when its length stays fixed.
+fn hunter_sound_since(
+    session: &crate::campaign::Mc2Simulation,
+    start: u64,
+    hunter: u16,
+    site: crate::MissionAudioSite,
+) -> bool {
+    use crate::campaign::journal::CampaignEffect;
+
+    session
+        .effect_journal()
+        .records()
+        .iter()
+        .rev()
+        .take_while(|record| record.sequence >= start)
+        .any(|record| {
+            matches!(
+                &record.effect,
+                CampaignEffect::Flight(crate::FlightEvent::PrepareSound {
+                    audio_site,
+                    entity_index,
+                    sound_id: 59,
+                    player_index: -1,
+                }) if *entity_index == hunter && *audio_site == site
+            ) && record.audio.is_some_and(|audio| {
+                audio.play_type == 3
+                    && audio.command.rate_delta_percent == 0
+                    && (site != crate::MissionAudioSite::Creature23Attack || audio.command.audible)
+            })
+        })
+}
+
 #[test]
 fn level18_actual_hunter_selects_player_and_delivers_lightning_damage() {
     use super::mc2::{start_ray_birth_trace, take_ray_birth_trace};
@@ -895,16 +913,9 @@ fn level18_actual_hunter_selects_player_and_delivers_lightning_damage() {
     use crate::campaign::{CampaignSession, spec::CampaignSelection};
     use crate::native_world::lightning::{start_endpoint_birth_trace, take_endpoint_birth_trace};
     use crate::native_world::{EconomyEvent, Mc2DispatchEvent, area_damage};
-    use std::{collections::BTreeMap, path::PathBuf};
+    use std::collections::BTreeMap;
 
-    let package = std::env::var_os("MC_CREATURE23_LEVEL18_PACKAGE").map_or_else(
-        || {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(
-                "../../private/generated/all-spells-20261104-integration/current-owner-package/level18",
-            )
-        },
-        PathBuf::from,
-    );
+    let package = crate::campaign::test_fixtures::level18_hunter_package();
     let mut campaign = CampaignSession::open(package, CampaignSelection::ordinary(18).unwrap())
         .expect("qualified whole Level18");
     let session = campaign.simulation_mut();
@@ -974,8 +985,8 @@ fn level18_actual_hunter_selects_player_and_delivers_lightning_damage() {
     let mut consumed = false;
     let mut impact_diagnostics = Vec::new();
     area_damage::start_player_damage_trace(player_handle);
-    let journal_start = session.effect_journal().records().len();
     for turn in 0..192 {
+        let journal_start = session.effect_journal().cursor(0).next_sequence;
         start_ray_birth_trace();
         // Endpoint tracing is opt-in; it observes the actual 9/9 -> 10/23 birth.
         start_endpoint_birth_trace();
@@ -1068,11 +1079,12 @@ fn level18_actual_hunter_selects_player_and_delivers_lightning_damage() {
                 consumed = true;
             }
         }
-        sound |= session.effect_journal().records()[journal_start..].iter().any(|record|
-            matches!(&record.effect, crate::campaign::journal::CampaignEffect::Flight(crate::FlightEvent::PrepareSound {
-                audio_site: crate::MissionAudioSite::Creature23Attack, entity_index, sound_id: 59, player_index: -1,
-            }) if *entity_index == root.source_slot)
-            && record.audio.is_some_and(|audio| audio.play_type == 3 && audio.command.audible && audio.command.rate_delta_percent == 0));
+        sound |= hunter_sound_since(
+            session,
+            journal_start,
+            root.source_slot,
+            crate::MissionAudioSite::Creature23Attack,
+        );
         if selected && sound && consumed {
             break;
         }
@@ -1104,7 +1116,8 @@ fn level18_steal_mana_encounter(remote_morph_regression: bool) {
         start_binding_admission_trace, take_binding_admission_trace,
     };
     use crate::native_world::directional_spells::{
-        start_steal_mana_sphere_birth_trace, take_steal_mana_sphere_birth_trace,
+        start_steal_mana_lane_trace, start_steal_mana_sphere_birth_trace,
+        take_steal_mana_lane_trace, take_steal_mana_sphere_birth_trace,
     };
     use crate::native_world::economy::test_support::{
         start_claimed_sphere_lift_trace, take_claimed_sphere_lift_trace,
@@ -1112,16 +1125,9 @@ fn level18_steal_mana_encounter(remote_morph_regression: bool) {
     use crate::native_world::creatures::rival_wizards::{
         start_pending_steal_prelude_trace, take_pending_steal_prelude_trace,
     };
-    use std::{collections::BTreeMap, path::PathBuf};
+    use std::collections::BTreeMap;
 
-    let package = std::env::var_os("MC_CREATURE23_LEVEL18_PACKAGE").map_or_else(
-        || {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(
-                "../../private/generated/all-spells-20261104-integration/current-owner-package/level18",
-            )
-        },
-        PathBuf::from,
-    );
+    let package = crate::campaign::test_fixtures::level18_hunter_package();
     let mut campaign = CampaignSession::open(package, CampaignSelection::ordinary(18).unwrap())
         .expect("qualified whole Level18");
     let session = campaign.simulation_mut();
@@ -1198,14 +1204,13 @@ fn level18_steal_mana_encounter(remote_morph_regression: bool) {
         z: 8_192,
     };
     session.set_entity_position(player, quiet).unwrap();
-    // The capture case waits for the real rival to leave its current Castle
-    // by two projectile steps, then for its own protection counter to clear.
-    // The margin gives the single cast and next visit room; the actual
-    // protection decision is still verified at the source callback.
-    // Keep the independent Morph regression's original wait unchanged.
+    // Cast at the first unprotected exit. Extra travel after the exit changes
+    // the spill and can let competing balloons reach every sphere first.
+    // The hit callback below must independently confirm Castle clearance.
+    let wait_limit = if remote_morph_regression { 256 } else { 1_024 };
     let mut rival_ready = false;
     let mut wait_diagnostics = None;
-    for _ in 0..256 {
+    for _ in 0..wait_limit {
         let live = &session.session.state.live;
         let row = &live.arena.entities[usize::from(rival.source_slot)];
         assert_eq!(live.arena.handle(rival.source_slot), Some(rival));
@@ -1229,9 +1234,6 @@ fn level18_steal_mana_encounter(remote_morph_regression: bool) {
                 i32::from((castle.position.x as i16).wrapping_sub(row.position.x as i16)).abs();
             let dy =
                 i32::from((castle.position.y as i16).wrapping_sub(row.position.y as i16)).abs();
-            let margin = 2 * i32::from(
-                crate::native_world::directional_spells::STEAL_MANA_SOURCE_CONSTRUCTOR.speed,
-            );
             wait_diagnostics = Some((
                 row.position,
                 row.control_flags,
@@ -1241,11 +1243,10 @@ fn level18_steal_mana_encounter(remote_morph_regression: bool) {
                 castle.shift_roll,
                 dx,
                 dy,
-                margin,
                 protection_clear,
             ));
-            dx >= i32::from(row.array_pitch()) + i32::from(castle.shift_pitch) + margin
-                || dy >= i32::from(row.array_roll()) + i32::from(castle.shift_roll) + margin
+            dx >= i32::from(row.array_pitch()) + i32::from(castle.shift_pitch)
+                || dy >= i32::from(row.array_roll()) + i32::from(castle.shift_roll)
         };
         if protection_clear
             && (remote_morph_regression
@@ -1342,7 +1343,6 @@ fn level18_steal_mana_encounter(remote_morph_regression: bool) {
     let mut consumed_lane = false;
     let mut admitted_prelude = false;
     let mut prelude_diagnostics = Vec::new();
-    let mut previous_lane = None;
     let mut previous_castle_mana = castle_before;
     let mut observations = Vec::new();
     let mut cast_diagnostics = Vec::new();
@@ -1351,7 +1351,6 @@ fn level18_steal_mana_encounter(remote_morph_regression: bool) {
     let mut hunter_last = String::new();
     let mut lift_diagnostics = Vec::new();
     let mut last_lift = None;
-    let journal_start = session.effect_journal().records().len();
     let mut pursuit_sound = false;
     let mut remote_morph_witness = None;
     let mut morph_diagnostics = Vec::new();
@@ -1359,6 +1358,8 @@ fn level18_steal_mana_encounter(remote_morph_regression: bool) {
         let hunter_before = session.entities()[usize::from(root.source_slot)].clone();
         start_sphere_consumption_trace();
         start_claimed_sphere_lift_trace();
+        let journal_start = session.effect_journal().cursor(0).next_sequence;
+        start_steal_mana_lane_trace();
         start_steal_mana_sphere_birth_trace();
         start_binding_admission_trace();
         start_pending_steal_prelude_trace();
@@ -1375,6 +1376,7 @@ fn level18_steal_mana_encounter(remote_morph_regression: bool) {
         );
         let consumptions = take_sphere_consumption_trace();
         let lifts = take_claimed_sphere_lift_trace();
+        let contacts = take_steal_mana_lane_trace();
         let births = take_steal_mana_sphere_birth_trace();
         let binding_admissions = take_binding_admission_trace();
         let preludes = take_pending_steal_prelude_trace();
@@ -1597,25 +1599,26 @@ fn level18_steal_mana_encounter(remote_morph_regression: bool) {
             .any(|row| row.active && row.source_id == player && (row.class, row.model) == (10, 25));
         let lane = session.entities()[usize::from(rival.source_slot)]
             .pending_player_effect(PlayerEffectLane::StealMana);
-        submitted |= lane.is_some_and(|hit| hit.attacker == player && hit.payload == 2);
         let current_castle_mana = session
             .world_objects()
             .castle_at(rival_castle.source_slot)
             .expect("current rival Castle")
             .mana;
-        let exact_debit = previous_castle_mana.wrapping_sub(current_castle_mana)
-            == previous_castle_mana.wrapping_mul(10) / 100;
-        if previous_lane.is_some_and(|hit: crate::combat::actors::PlayerEffectHit| {
-            hit.attacker == player && hit.payload == 2
-        }) && lane.is_none()
-            && previous_castle_mana > 0
-            && exact_debit
-        {
-            castle_debited = true;
-            consumed_lane = true;
+        // The field and the rival can both run in one turn. Follow their
+        // ordered receipts even when the pending hit is already gone.
+        for (consumed, target, attacker, payload) in contacts {
+            if (target, attacker, payload) != (rival.source_slot, player, 2) {
+                continue;
+            }
+            if !consumed {
+                submitted = true;
+            } else if submitted && admitted_this_turn && lane.is_none() {
+                consumed_lane = true;
+                castle_debited = previous_castle_mana > 0
+                    && previous_castle_mana - current_castle_mana == previous_castle_mana / 10;
+            }
         }
-        previous_lane = lane;
-        previous_castle_mana = current_castle_mana;
+        let mut spill = 0;
         for birth in births {
             if admitted_this_turn
                 && birth.caster == player_handle
@@ -1624,9 +1627,14 @@ fn level18_steal_mana_encounter(remote_morph_regression: bool) {
                 && birth.mana > 0
                 && !emitted.iter().any(|(saved, _)| *saved == birth.sphere)
             {
+                spill += birth.mana;
                 emitted.push((birth.sphere, birth.mana));
             }
         }
+        if admitted_this_turn && !remote_morph_regression {
+            assert_eq!(spill, previous_castle_mana - current_castle_mana);
+        }
+        previous_castle_mana = current_castle_mana;
         for &(handle, mana) in &emitted {
             if !observations
                 .iter()
@@ -1740,11 +1748,12 @@ fn level18_steal_mana_encounter(remote_morph_regression: bool) {
                 *reclaimed = true;
             }
         }
-        pursuit_sound |= session.effect_journal().records()[journal_start..].iter().any(|record|
-            matches!(&record.effect, crate::campaign::journal::CampaignEffect::Flight(crate::FlightEvent::PrepareSound {
-                audio_site: crate::MissionAudioSite::Creature23ManaPursuit, entity_index, sound_id: 59, player_index: -1,
-            }) if *entity_index == root.source_slot)
-            && record.audio.is_some_and(|audio| audio.play_type == 3 && audio.command.rate_delta_percent == 0));
+        pursuit_sound |= hunter_sound_since(
+            session,
+            journal_start,
+            root.source_slot,
+            crate::MissionAudioSite::Creature23ManaPursuit,
+        );
         if turn == 0 {
             session.set_entity_position(player, quiet).unwrap();
         }
@@ -1789,16 +1798,8 @@ fn level18_public_meteor_retires_original_mana_hunter() {
     use crate::PlayerCommand;
     use crate::campaign::{CampaignSession, spec::CampaignSelection};
     use crate::native_world::{EconomyEvent, Mc2DispatchEvent, area_damage};
-    use std::path::PathBuf;
 
-    let package = std::env::var_os("MC_CREATURE23_LEVEL18_PACKAGE").map_or_else(
-        || {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(
-                "../../private/generated/all-spells-20261104-integration/current-owner-package/level18",
-            )
-        },
-        PathBuf::from,
-    );
+    let package = crate::campaign::test_fixtures::level18_hunter_package();
     let mut session = CampaignSession::open(package, CampaignSelection::ordinary(18).unwrap())
         .expect("qualified whole Level18")
         .simulation()

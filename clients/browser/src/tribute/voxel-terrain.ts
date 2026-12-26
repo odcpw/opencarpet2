@@ -31,26 +31,34 @@ export interface VoxelChunkData { positions: number[]; normals: number[]; mapUvs
 const EVEN = [0,2,3,0,3,1], ODD = [0,2,1,1,2,3];
 
 /** Native steep cells keep their source triangles and full texture projection. */
-function appendSourceCell(data: VoxelChunkData, cx: number, cz: number, x: number, z: number,
-  planes: TerrainPlanes, terrain: WorldAssetManifest['terrain'], rock: number, smooth?: Float32Array): void {
+type SmoothChunk = { positions: Float32Array; normals: Float32Array; mapUvs: Float32Array;
+  tileUvs: Float32Array; rock: Float32Array; indices: Uint16Array };
+
+function appendSourceCell(data: VoxelChunkData | SmoothChunk, cx: number, cz: number, x: number, z: number,
+  planes: TerrainPlanes, terrain: WorldAssetManifest['terrain'], rock: number, smooth?: Float32Array, base = data.positions.length / 3): void {
   const at = (z & 255) * SIDE + (x & 255), tile = planes.types[at]!, group = terrain.uv_groups[(planes.angles[at]! >> 4) & 7]!;
   if (tile >= terrain.count) throw new Error(`Source terrain tile ${tile} unavailable`);
   const order = ((x + z) & 1) === 0 ? EVEN : ODD;
-  const base = data.positions.length / 3;
   for (let i = 0; i < 6; i += 3) {
     for (let j = 0; j < 3; j++) {
       const k = order[i+j]!, tc = group[k]!;
       const px = x + (k & 1), pz = z + (k >> 1);
       const vertex = (pz & 255) * SIDE + (px & 255);
-      data.positions.push((px - cx*CHUNK)*CELL, planes.heights[vertex]! * .5, (pz - cz*CHUNK)*CELL);
+      const v = base+i+j;
+      data.positions[3*v]=(px-cx*CHUNK)*CELL;
+      data.positions[3*v+1]=planes.heights[vertex]!*.5;
+      data.positions[3*v+2]=(pz-cz*CHUNK)*CELL;
       if (smooth) {
         const n = vertex*3;
-        data.normals.push(smooth[n]!, smooth[n+1]!, smooth[n+2]!);
+        data.normals[3*v]=smooth[n]!;
+        data.normals[3*v+1]=smooth[n+1]!;
+        data.normals[3*v+2]=smooth[n+2]!;
       }
-      data.rock.push(rock);
-      data.mapUvs.push(((x & 255) + .5) / SIDE, ((z & 255) + .5) / SIDE);
-      data.tileUvs.push(((tile % 16) * 32 + .5 + tc[0]! * 31) / 512,
-        (Math.floor(tile / 16) * 32 + .5 + (1 - tc[1]!) * 31) / (Math.ceil(terrain.count / 16) * 32));
+      data.rock[v]=rock;
+      data.mapUvs[2*v]=((x&255)+.5)/SIDE;
+      data.mapUvs[2*v+1]=((z&255)+.5)/SIDE;
+      data.tileUvs[2*v]=((tile%16)*32+.5+tc[0]!*31)/512;
+      data.tileUvs[2*v+1]=(Math.floor(tile/16)*32+.5+(1-tc[1]!)*31)/(Math.ceil(terrain.count/16)*32);
     }
     // Smooth terrain already has exact lattice normals. Only the faceted
     // meshes need the normal of each emitted triangle.
@@ -60,9 +68,14 @@ function appendSourceCell(data: VoxelChunkData, cx: number, cz: number, x: numbe
       const vx=p[n+6]!-p[n]!, vy=p[n+7]!-p[n+1]!, vz=p[n+8]!-p[n+2]!;
       const nx=uy*vz-uz*vy, ny=uz*vx-ux*vz, nz=ux*vy-uy*vx;
       const inv=1/Math.hypot(nx,ny,nz);
-      for (let j=0; j<3; j++) data.normals.push(nx*inv,ny*inv,nz*inv);
+      for (let j=0; j<3; j++) {
+        data.normals[n+3*j]=nx*inv;
+        data.normals[n+3*j+1]=ny*inv;
+        data.normals[n+3*j+2]=nz*inv;
+      }
     }
-    data.indices.push(base+i,base+i+1,base+i+2);
+    const at=data.indices instanceof Uint16Array ? base+i : data.indices.length;
+    data.indices[at]=base+i; data.indices[at+1]=base+i+1; data.indices[at+2]=base+i+2;
   }
 }
 
@@ -80,6 +93,17 @@ export function sourceChunkData(cx: number, cz: number, planes: TerrainPlanes,
     if (!inTerrainPatch(x * CELL + 2, z * CELL + 2, patch)) appendSourceCell(result,cx,cz,x,z,planes,terrain,rock,smooth);
   }
   return result;
+}
+
+// Fixed topology allows direct writes into the final GPU attribute storage.
+export function smoothChunk(cx:number,cz:number,planes:TerrainPlanes,terrain:WorldAssetManifest['terrain'],smooth:Float32Array) {
+  const count=CHUNK*CHUNK*6;
+  const data:SmoothChunk={positions:new Float32Array(3*count), normals:new Float32Array(3*count),
+    mapUvs:new Float32Array(2*count),tileUvs:new Float32Array(2*count), rock:new Float32Array(count),
+    indices:new Uint16Array(count)};
+  for(let i=0;i<CHUNK*CHUNK;i++) appendSourceCell(data,cx,cz,cx*CHUNK+i%CHUNK,cz*CHUNK+Math.floor(i/CHUNK),
+    planes,terrain,0,smooth,6*i);
+  return data;
 }
 
 /** The atlas stores tiles in 16 columns, preserving all indexed source pixels. */

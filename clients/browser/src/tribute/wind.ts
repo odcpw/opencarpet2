@@ -1,4 +1,4 @@
-import { Vector2, Vector4 } from 'three';
+import { Vector2, Vector4, type DataTexture } from 'three';
 import type { BiomeId } from './atmosphere.ts';
 
 export interface WindSample {
@@ -38,14 +38,42 @@ const SWIRL_WAVE = Math.PI * 2 * 9 / 1024;
 // ridges diverge behind the rider and dissipate towards the tail.
 export const slipstreamGlsl=`
   uniform vec4 carpet, slip;
+  uniform vec4 whirl[2];
+  vec3 circulating(vec3 p){
+    vec3 total=vec3(0.);
+    for(int i=0;i<2;i++){
+      vec4 w=whirl[i];
+      if(w.w==0.)break;
+      vec2 d=mod(p.xz-w.xz+512.,1024.)-512.;
+      float r=length(d);
+      float g=w.w*(1.-smoothstep(1.,11.,r))*(1.-smoothstep(4.,16.,abs(p.y-w.y)));
+      total+=vec3((-d*.47+vec2(d.y,-d.x))*(g/max(1.,r)),g);
+    }
+    return total;
+  }
   uniform int pulseCount;
   uniform vec4 pulses[3];
-  vec3 shock(vec3 p) {
+  uniform sampler2D blastMap;
+  vec3 shock(vec3 p, inout float flatten) {
     vec3 total=vec3(0.);
     for(int i=0;i<3;i++) {
       if(i>=pulseCount) break;
       vec4 pulse=pulses[i];
       vec3 d=p-pulse.xyz;
+      // The travel map bends each wave and the wake in its lee. A
+      // negative w carries the signed radius, y carries its envelope.
+      if(pulse.w<0.) {
+        vec2 offset=mod(d.xz+512.,1024.)-512.;
+        float r=length(offset);
+        if(r>31. || r+pulse.w>1.2) continue;
+        vec2 uv=(offset+32.5)/65.;
+        vec4 path=textureLod(blastMap,vec2(uv.x,(uv.y+float(i))/3.),0.);
+        float edge=r+pulse.w+path.r*(255./8.);
+        float push=pulse.y*path.g*(1.-smoothstep(.18,edge<0. ? 4.2 : 1.1,abs(edge)));
+        flatten=max(flatten,push);
+        total+=vec3((path.ba*255.-128.)*(push/127.),push);
+        continue;
+      }
       if(dot(d,d)>169.) continue;
       float r=length(d);
       float front=r-.62-12.*pulse.w;
@@ -55,9 +83,16 @@ export const slipstreamGlsl=`
     }
     return clamp(total,vec3(-1.),vec3(1.));
   }
-  vec3 downwash(vec3 p) {
+  vec3 downwash(vec3 p, out float flatten) {
+    flatten=0.;
     vec3 d=p-carpet.xyz;
-    vec3 wave=pulseCount>0 ? shock(p) : vec3(0.);
+    vec3 wave=vec3(0.);
+    if(pulseCount>0) wave=shock(p,flatten);
+    if(whirl[0].w>0.){
+      vec3 swirl=circulating(p);
+      wave+=swirl;
+      flatten=max(flatten,.57*swirl.z);
+    }
     if(carpet.w<=0. || abs(d.y)>5. || dot(d,d)>400.) return wave;
     float trail=clamp(-dot(d.xz,slip.xy),0.,slip.z);
     vec2 lateral=d.xz+trail*slip.xy;
@@ -69,6 +104,10 @@ export const slipstreamGlsl=`
     float crest=pressure*(1.-smoothstep(.03,.33,abs(r-.77)));
     vec2 force=sweep*(lateral/radius*1.67-.23*slip.xy)+wave.xy;
     return vec3(force*inversesqrt(max(1.,dot(force,force))),max(crest,wave.z));
+  }
+  vec3 downwash(vec3 p) {
+    float unused;
+    return downwash(p,unused);
   }
 `;
 export const plantWindGlsl=`
@@ -85,7 +124,10 @@ export const plantWindGlsl=`
 
 export class WindField {
   readonly uniforms = {
+    spiralTime:{value:0},
+    whirl:{value:[new Vector4(0,0,0,0), new Vector4(0,0,0,0)]},
     pulseCount: { value: 0 },
+    blastMap: { value: null as DataTexture | null },
     pulses: { value: Array.from({length:3},()=>new Vector4()) },
     carpet: { value: new Vector4(0,0,0,0) },
     slip: { value: new Vector4(1,0,0,0) },
@@ -155,6 +197,24 @@ export class WindField {
       this.velocityX + swirl * Math.sin(z * SWIRL_WAVE + timeSec * 0.38),
       this.velocityZ - swirl * Math.sin(x * SWIRL_WAVE - timeSec * 0.27),
     );
+  }
+
+  /** Add the same signed circulation sampled by the vegetation shaders. */
+  entrain(x:number,y:number,z:number,out:Vector2){
+    let lift=0;
+    for(const w of this.uniforms.whirl.value){
+      if(w.w===0)break;
+      const dx=x-w.x-1024*Math.round((x-w.x)/1024),dz=z-w.z-1024*Math.round((z-w.z)/1024);
+      const r=dx*dx+dz*dz;
+      if(r>121||Math.abs(y-w.y)>=16)continue;
+      const radius=Math.sqrt(r),t=Math.max(0,(radius-1)/10),h=Math.max(0,(Math.abs(y-w.y)-4)/12);
+      const g=w.w*(1-t*t*(3-2*t))*(1-h*h*(3-2*h));
+      const v=g*18/Math.max(1,radius);
+      out.x+=(-dx*.47+dz)*v;
+      out.y+=(-dz*.47-dx)*v;
+      lift+=g*12;
+    }
+    return lift;
   }
 
   /** Integral of the global velocity from time zero, for scroll offsets at any frame. */

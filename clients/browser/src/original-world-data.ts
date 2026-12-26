@@ -9,7 +9,12 @@ export interface WorldSprite {
 }
 export interface WorldFrame {
   spellVisuals?: readonly number[];
+  /** Six words per confirmed contact: age in ticks, flyer, owner, x, y, rank. */
+  recentMeteorHits?: readonly number[];
   spellViewer?: number;
+  viewerMana?: number;
+  windHands?: readonly {model?:number; tier?:number; holder_entity_index?:number}[];
+  visibleWizards?: readonly {entity:number}[];
   runtimeGeneration: bigint; sessionGeneration: bigint; tick: bigint; sequence: bigint;
   terrainRevision: bigint; palette: Uint8Array; sprites: WorldSprite[]; staticPalette: boolean;
 }

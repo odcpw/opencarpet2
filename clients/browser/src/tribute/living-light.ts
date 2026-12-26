@@ -10,6 +10,11 @@ const DX = [1,1,0,-1,-1,-1,0,1], DZ = [0,1,1,1,0,-1,-1,-1];
  * independent lighting term, so a changing sky or flickering lava needs no bake.
  * R open sky, G reflected stone/soil, B liquid, A warm painted window light. */
 export class LivingLight {
+  // Transport samples only the eight lattice directions. Keep the
+  // original upload blocks and second bounce, but retrace just rays
+  // that can see a changed cell. All cells participate in the first bake.
+  private readonly retrace = new Uint8Array(SIDE*SIDE).fill(1);
+  private readonly relight = new Uint8Array(SIDE*SIDE).fill(1);
   private readonly incident = new Uint8Array(SIDE * SIDE * 4);
   readonly pixels = new Uint8Array(SIDE * SIDE * 4);
   readonly texture = new DataTexture(this.pixels, SIDE, SIDE);
@@ -43,6 +48,12 @@ export class LivingLight {
   // Called from the terrain owner's existing diff, including the two seams.
   invalidate(at: number): void {
     const x = at & 255, z = at >> 8;
+    this.retrace[at] = 1;
+    for (let d=0; d<8; d++) {
+      const dx=DX[d]!, dz=DZ[d]!;
+      for (let k=1; k<=REACH; k++)
+        this.retrace[((z+k*dz)&255)*SIDE+((x+k*dx)&255)] = 1;
+    }
     for (let j = (z-HALO) >> 3; j <= (z+HALO) >> 3; j++)
       for (let i = (x-HALO) >> 3; i <= (x+HALO) >> 3; i++)
         this.dirty[(j & 31)*GRID + (i & 31)] = 1;
@@ -56,7 +67,17 @@ export class LivingLight {
     for (let i=0; i<this.dirty.length; i++) {
       if (!this.dirty[i]) continue;
       const x = (i % GRID)*BLOCK, z = Math.floor(i / GRID)*BLOCK;
-      for (let j=z; j<z+BLOCK; j++) for (let k=x; k<x+BLOCK; k++) this.bake(k,j,planes,liquid);
+      for (let j=z; j<z+BLOCK; j++) for (let k=x; k<x+BLOCK; k++) {
+        const at=j*SIDE+k;
+        if (!this.retrace[at]) continue;
+        this.retrace[at]=0;
+        // Only this texel and its four axial neighbours read this
+        // incident sample. Keep the original upload blocks on the GPU.
+        const dirty=this.relight;
+        dirty[at]=dirty[j*SIDE+((k+1)&255)]=dirty[j*SIDE+((k-1)&255)]=1;
+        dirty[((j+1)&255)*SIDE+k]=dirty[((j-1)&255)*SIDE+k]=1;
+        this.bake(k,j,planes,liquid);
+      }
     }
     for (let i = 0; i < this.dirty.length; i++) {
       if (!this.dirty[i]) continue;
@@ -69,7 +90,11 @@ export class LivingLight {
         this.pendingFull = true;
       }
       for (let j = z; j < z + BLOCK; j++) {
-        for (let k = x; k < x + BLOCK; k++) this.reflect(k, j, planes);
+        for (let k = x; k < x + BLOCK; k++) {
+          if (!this.relight[j*SIDE+k]) continue;
+          this.relight[j*SIDE+k]=0;
+          this.reflect(k, j, planes);
+        }
         if (!this.pendingFull) texture.addUpdateRange((j*SIDE+x)*4, BLOCK*4);
       }
       blocks++;

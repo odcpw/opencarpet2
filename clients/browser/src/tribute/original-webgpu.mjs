@@ -1,8 +1,9 @@
 // Lazy entry point. The player never sends source, frames or assets to a
 // compiler. Match the actual materials against the offline WGSL programs.
+import { DoubleSide, Frustum, Matrix4, Vector4, WebGLCoordinateSystem } from 'three';
 import air from '../webgpu/air.wgsl?raw';
 import world from '../webgpu/world.wgsl?raw';
-import { depthTarget, pipeline, textures } from '../webgpu/geometry.mjs';
+import { depthTarget, pipeline, preparePlanar, textures } from '../webgpu/geometry.mjs';
 import { outdoorView } from '../webgpu/view.mjs';
 
 let bank;
@@ -31,8 +32,64 @@ export async function createOutdoor(w) {
   }
 }
 
+// Three's WebGLRenderer uploads every visible attribute before calling
+// renderBufferDirect, even when a different backend owns the draw. Collect
+// the outdoor meshes into Three's own sorted list without staging GL copies.
+// The regular GL renderer still handles the HUD, warm-up and fallback.
+function outdoorList(renderer) {
+  const clip = new Matrix4(), frustum = new Frustum(), center = new Vector4();
+  function visit(node, camera, list, order) {
+    if (!node.visible) return;
+    if (node.layers.test(camera.layers)) {
+      if (node.isGroup) order = node.renderOrder;
+      if (node.isMesh || node.isPoints) {
+        if (!node.frustumCulled || frustum.intersectsObject(node)) {
+          const { geometry, material } = node;
+          const bounds = node.boundingSphere === undefined ? geometry : node;
+          if (!bounds.boundingSphere) bounds.computeBoundingSphere();
+          center.copy(bounds.boundingSphere.center).applyMatrix4(node.matrixWorld).applyMatrix4(clip);
+          if (Array.isArray(material)) {
+            for (const group of geometry.groups) {
+              const m = material[group.materialIndex];
+              if (m?.visible) list.push(node, geometry, m, order, center.z, group);
+            }
+          } else if (material.visible) list.push(node, geometry, material, order, center.z, null);
+        }
+      } else if (node.isLOD || node.isSprite || node.isLine) return false;
+    }
+    for (const child of node.children) if (visit(child, camera, list, order) === false) return false;
+  }
+  return (scene, camera, emit) => {
+    if (scene.overrideMaterial || camera.isArrayCamera || renderer.xr.isPresenting) return false;
+    if (scene.matrixWorldAutoUpdate) scene.updateMatrixWorld();
+    if (camera.parent === null && camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();
+    clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    frustum.setFromProjectionMatrix(clip, WebGLCoordinateSystem, camera.reversedDepth);
+    const list = renderer.renderLists.get(scene, 0);
+    list.init();
+    if (visit(scene, camera, list, 0) === false || list.transmissive.length) return false;
+    // GL splits these into back/front draws. Leave them on that path.
+    if (list.transparent.some(({ material: m }) => m.side === DoubleSide && !m.forceSinglePass)) return false;
+    list.finish();
+    if (renderer.sortObjects) list.sort(null, null, camera.reversedDepth);
+    for (const items of [list.opaque, list.transparent]) {
+      for (const { object, geometry, material, group } of items) {
+        if (!object.layers.test(camera.layers)) continue;
+        object.onBeforeRender(renderer, scene, camera, geometry, material, group);
+        object.modelViewMatrix.multiplyMatrices(camera.matrixWorldInverse, object.matrixWorld);
+        object.normalMatrix.getNormalMatrix(object.modelViewMatrix);
+        material.onBeforeRender(renderer, scene, camera, geometry, object, group);
+        emit(camera, scene, geometry, material, object, group);
+        object.onAfterRender(renderer, scene, camera, geometry, material, group);
+      }
+    }
+    return true;
+  };
+}
+
 function outdoor(w, device) {
   const r = w.renderer, canvas = r.domElement;
+  const project = outdoorList(r);
   const surface = document.createElement('canvas');
   surface.setAttribute('aria-hidden', 'true');
   surface.style.cssText = 'position:absolute;inset:0;pointer-events:none;image-rendering:auto;display:none';
@@ -141,13 +198,14 @@ function outdoor(w, device) {
     return entry.shared;
   }
 
+  // Reflection matrices are overwritten by the main traversal. Keep
+  // per-draw snapshots, reusing their storage across frames of this view.
+  const reflectedMatrices = [];
   function drawFrame(collect) {
     resize();
     if (pending) return false;
     if (surface.style.display === 'none') refresh();
-    // Let Three do the same culling, sorting, grouping and per-object
-    // callbacks as GL. Only replace geometry submission during this traversal.
-    const direct = r.renderBufferDirect, original = r.render;
+    const original = r.render;
     const lists = [[], [], []];
     let updateShadow = false, mirrorSize;
     r.render = function (scene, camera) {
@@ -157,9 +215,9 @@ function outdoor(w, device) {
         if (scene !== w.scene) throw Error('Unknown outdoor pass');
         mirrorSize = r.getRenderTarget();
       }
-      return original.call(r, scene, camera);
+      if (!project(scene, camera, record)) throw Error('Unsupported outdoor scene');
     };
-    r.renderBufferDirect = (cam, scene, geom, material, object, group) => {
+    const record = (cam, scene, geom, material, object, group) => {
       const pass = cam === w.visibility.camera ? 0 : cam === w.camera ? 2 : 1;
       const { value: program, error } = descriptor(pass, material, object);
       // Finish the traversal so Three restores its own render state before
@@ -169,13 +227,14 @@ function outdoor(w, device) {
       const reflected = pass === 1;
       const { width, height } = reflected ? mirrorSize : base;
       lists[pass].push({ program, cam, geom, material, object, group, width, height, mirror: reflected,
-        modelView: reflected ? object.modelViewMatrix.clone() : undefined });
+        modelView: reflected
+          ? (reflectedMatrices[lists[pass].length] ??= new Matrix4()).copy(object.modelViewMatrix)
+          : undefined });
     };
     try {
       collect();
     } finally {
       r.render = original;
-      r.renderBufferDirect = direct;
     }
     if (pending || failed) return false;
     const enc = device.createCommandEncoder();
@@ -189,6 +248,10 @@ function outdoor(w, device) {
       destination: context.getCurrentTexture().createView(),
     });
     device.queue.submit([enc.finish()]);
+    view.submitted();
+    // Publish only the prepared band, after the visible frame is queued.
+    const band = w.terrain.prepareRelief();
+    if (band) preparePlanar(device, band);
     return true;
   }
 

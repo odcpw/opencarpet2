@@ -197,6 +197,26 @@ pub extern "C" fn mc_native_campaign_spell_visuals_copy_v1(
                     z: row.position.z,
                     strength: 0,
                 };
+                if family == 9 && phase != 3 {
+                    // Keep the 16-byte sample. Send rank and peak horizontal
+                    // extent in world units with every impact frame.
+                    let (rank, width) = row.meteor_visual();
+                    sample.strength = u16::from_le_bytes([rank, (width / 64) as u8]);
+                    // Water retires the flyer without a damage controller.
+                    // Require its actual splash, including owner and location.
+                    if phase == 1
+                        && row.drawing_disabled()
+                        && reset.entities().iter().any(|s| {
+                            s.active
+                                && (s.class, s.model) == (10, 5)
+                                && s.source_id == row.source_id
+                                && s.position.x == row.position.x
+                                && s.position.y == row.position.y
+                        })
+                    {
+                        sample.phase = 2;
+                    }
+                }
                 if phase == 3 {
                     sample.owner = row.source_spell_parent_entity_index();
                     sample.strength = row.active_value.cast_unsigned();
