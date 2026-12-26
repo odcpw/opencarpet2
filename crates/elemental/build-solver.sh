@@ -35,6 +35,8 @@ if [[ ! -d "$RUSTUP_HOME/toolchains/$RUSTUP_TOOLCHAIN-$(uname -m)-unknown-linux-
 fi
 # Upstream's development build identity. Not a certified dependency-graph receipt.
 export FRANKENSIM_DEPGRAPH_SALT="carpet-engine-$(sha256sum "$bridge/Cargo.lock" | cut -c1-24)"
+# Rust panic locations survive symbol stripping in the public browser module.
+export CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="--remap-path-prefix=$HOME=/build --remap-path-prefix=$PWD=/src"
 cargo build --release --locked -j 5 --target wasm32-unknown-unknown --manifest-path "$bridge/Cargo.toml"
 
 

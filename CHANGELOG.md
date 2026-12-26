@@ -1,5 +1,24 @@
 # OpenCarpet2 changelog
 
+## 0.1.14 · 26 December 2026
+
+### Spells in Living World
+
+Cast Whirlwind over a village and fly in as the roof lifts. You can see the rafters, the floor above the doorway and the tiles spinning away over the hillside.
+
+- Meteor pushes a ring of water out from the impact and throws up a column of spray and steam. Fireball leaves a smaller splash. On land, hills and buildings break up the visible shockwave.
+- Lightning flickers through branching arcs and spreads across water. Lightning and Whirlwind have new sound effects.
+- Volcano lights up nearby ground as lava flows and cools. Castle, Crater and Earthquake scatter debris as the ground moves.
+- Houses now have thicker walls, roof beams and interior floors. Tiles, timber and masonry break away in stages.
+
+Choose **Living World** in the browser or the desktop launcher's browser player. The native SDL player keeps its existing graphics. Spell costs, damage and campaign rules are unchanged.
+
+### Rendering and compatibility
+
+- WebGL and WebGPU share the new effects. The renderer spreads scene preparation and graphics uploads across frames during large collapses.
+- The player keeps brief Meteor water impacts visible even when the browser skips a frame.
+- The browser player includes [FrankenSim](https://github.com/Dicklesworthstone/frankensim) for wind, heat transfer and evaporation.
+
 ## 0.1.13 · 22 December 2026
 
 ### Living World
