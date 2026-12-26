@@ -1414,16 +1414,16 @@ let streamOpening = false;
 
 function recoveringSeat(): boolean {
   return hasCoopSlot && playing && !!stream && !stream.active && !stream.phaseChanged &&
-    (streamOpening || performance.now() >= nextStreamAttempt);
+    nextStreamAttempt === 0;
 }
 
-async function openFlightStream(): Promise<void> {
+async function openFlightStream(handshakeMs?: number): Promise<void> {
   if (streamOpening || stream?.active || leavingPage) return;
   streamOpening = true;
   try {
     const url = new URL(API + '/stream' + slotSuffix('?'), location.href);
     url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const opened = await OriginalStream.open<BridgeState>(url).catch(() => undefined);
+    const opened = await OriginalStream.open<BridgeState>(url, handshakeMs).catch(() => undefined);
     if (!opened) return;
     if (leavingPage || !connected) { opened.close(); return; }
     if (roomFlight) flightEvent('', stream ? 'resumed' : 'stream');
@@ -1839,6 +1839,7 @@ async function pollFrame(forceNative = false): Promise<void> {
   const before = performance.now();
   let pollInterval = localRuntime && playing ? 8 : 1000 / 30;
   let bundled = false;
+  let readingFallback = false;
   let gotNewFrame = false;
   try {
     // A lifecycle request may be queued behind an input POST. Do not start a
@@ -1858,9 +1859,16 @@ async function pollFrame(forceNative = false): Promise<void> {
     else if (bundled && recoveringSeat()) {
       await openFlightStream();
       if (version !== controlVersion || !connected || streamOpening || stream?.active) return;
+    } else if (bundled && hasCoopSlot && playing && !streamOpening && !stream?.active && !stream?.phaseChanged &&
+               nextStreamAttempt > 0 && performance.now() >= nextStreamAttempt) {
+      // A slow relay can miss the initial three-second handshake. Keep polling
+      // and accepting input over HTTP while a single longer retry connects.
+      void openFlightStream(25000);
     }
+    // An in-flight HTTP snapshot may complete after the stream takes over.
+    readingFallback = !pushed && bundled && hasCoopSlot;
     const response = pushed ? undefined : await gameRequest(API + endpoint, { cache: 'no-store', signal: AbortSignal.timeout(10000) });
-    if (version !== controlVersion) return;
+    if (version !== controlVersion || (readingFallback && stream?.active)) return;
     if (response?.status === 204) {
       if (bundled && response.headers.get('X-Scene-Pending') === '1') {
         // The draw acknowledgment can release a new scene just after this
@@ -1885,6 +1893,8 @@ async function pollFrame(forceNative = false): Promise<void> {
     }
     if (response && !response.ok) { await responseJson(response); return; }
     const data = response ? await response.arrayBuffer() : undefined;
+    if (readingFallback && stream?.active) return;
+    readingFallback = false;
     const publication = pushed?.publication ?? (bundled ? splitWorldPublication(data!) : null);
     const frame = geometry ? decodeWorldFrame(publication?.frame ?? data!) : decodeOriginalFrame(data!);
     if (version !== controlVersion) return;
@@ -2234,8 +2244,9 @@ async function pollFrame(forceNative = false): Promise<void> {
       bytes_received: bytesReceived, source_width: ORIGINAL_WIDTH, source_height: ORIGINAL_HEIGHT,
       display_width: DISPLAY_WIDTH, display_height: DISPLAY_HEIGHT,
       playing, paused: !playing && started } });
-  } catch (error) { if (version === controlVersion) fail(error); }
-  finally {
+  } catch (error) {
+    if (version === controlVersion && !(readingFallback && stream?.active)) fail(error);
+  } finally {
     if (!forceNative && nativeMode && nativeFrontend.isActive() && stream?.active) polling = false;
     else if (!forceNative && connected && !campaignPhase) {
       const delay = playing && bundled

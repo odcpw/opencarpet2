@@ -84,13 +84,13 @@ export class OriginalStream<S extends PublicationIdentity> {
     this.socket.binaryType = 'arraybuffer';
   }
 
-  static async open<S extends PublicationIdentity>(url: URL) {
+  static async open<S extends PublicationIdentity>(url: URL, handshakeMs = 3000) {
     const stream = new OriginalStream<S>(url);
     let queue = Promise.resolve();
     let queuedBytes = 0;
     let flowControl = false, decoded = 0;
     const opened = new Promise<boolean>(resolve => {
-      const timeout = window.setTimeout(() => stream.close(), 3000);
+      const timeout = window.setTimeout(() => stream.close(), handshakeMs);
       stream.socket.onmessage = ({ data }) => {
         if (typeof data === 'string') {
           const msg = JSON.parse(data);
